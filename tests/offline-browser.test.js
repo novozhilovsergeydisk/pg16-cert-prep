@@ -87,6 +87,53 @@ test('Mobile connection indicator detects request failure while the browser repo
     await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
     await status.waitFor({state:'hidden'});
 });
+test('PWA opens training online when IndexedDB does not respond and preserves the offline queue', async t => {
+    const f = await fixture(t), {context, page} = await f.device();
+    await context.setOffline(true);
+    await answer(page, await create(page, 'training'));
+    assert.ok(await page.evaluate(() => PGOffline.inspect().pending > 0));
+    await page.close();
+    const stalled = await context.newPage();
+    await stalled.addInitScript(() => {
+        indexedDB.open = () => new EventTarget();
+    });
+    await stalled.goto(base);
+    await stalled.locator('#startup-retry').waitFor({timeout: 6000});
+    assert.match(await stalled.locator('#startup-message').textContent(), /Нет связи/);
+
+    const profile = stalled.waitForRequest(request =>
+        request.method() === 'GET' && request.url().endsWith('/api/me'));
+    const report = stalled.waitForRequest(request =>
+        request.url().endsWith('/api/client-errors') && request.postDataJSON()?.operation === 'offline-storage');
+    await context.setOffline(false);
+    await stalled.locator('#startup-retry').click();
+    await profile;
+    await stalled.locator('#categories .card').first().waitFor({timeout: 6000});
+    assert.equal((await report).postDataJSON().kind, 'local');
+    await stalled.locator('#categories .card').first().click();
+    await stalled.locator('#question-view').waitFor();
+    await stalled.close();
+
+    const recovered = await context.newPage();
+    await recovered.goto(base);
+    await recovered.waitForFunction(() => PGOffline.inspect().ready);
+    await synced(recovered);
+    assert.equal((await query('SELECT count(*)::int n FROM answer_log WHERE user_id=$1',[f.uid])).rows[0].n, 1);
+    await synced(recovered);
+    assert.equal((await query('SELECT count(*)::int n FROM answer_log WHERE user_id=$1',[f.uid])).rows[0].n, 1);
+
+    await context.setOffline(true);
+    assert.equal(await recovered.evaluate(() => PGOffline.logout()), true);
+    await recovered.close();
+    await context.setOffline(false);
+    const signedOut = await context.newPage();
+    await signedOut.addInitScript(() => {
+        indexedDB.open = () => new EventTarget();
+    });
+    await signedOut.goto(base);
+    await signedOut.locator('#login-view').waitFor({timeout: 6000});
+    assert.equal(await signedOut.locator('#categories-view').isVisible(), false);
+});
 test('Mobile PWA resumes training and saves an answer while startup sync is waiting', async t => {
     const f = await fixture(t), {page} = await f.device();
     await page.locator('#categories .card').first().click();
@@ -135,6 +182,7 @@ test('A local answer error and an interrupted operation reach the server after o
     assert.equal(local.path, '/api/answers');
     assert.equal(interrupted.operation, 'submit-answer');
     await page.waitForFunction(() => !Object.keys(localStorage).some(key => key.startsWith('pg16-report:')));
+    await synced(page);
 });
 test('Two devices exchange independent exercises, profile and results in both directions',async t=>{
     const f=await fixture(t),a=await f.device(),b=await f.device();

@@ -7,7 +7,7 @@ const router = express.Router();
 // Свободного текста нет: путь, экран и файл принимаются только из списков ниже, числа — в пределах.
 // Частота и размер тела ограничены в server.js до разбора тела. Ответ всегда одинаковый.
 const KINDS = new Set(['timeout', 'network', 'gateway', 'server', 'js', 'local', 'operation-slow', 'operation-interrupted']);
-const OPERATIONS = new Set(['start-pwa', 'load-categories', 'submit-answer', 'save-draft']);
+const OPERATIONS = new Set(['start-pwa', 'offline-storage', 'load-categories', 'submit-answer', 'save-draft']);
 const PATHS = new Set([
     '/api/materials/networks',
     '/api/me', '/api/me/accent', '/api/me/theme', '/api/auth/request', '/api/auth/peek', '/api/auth/verify', '/api/auth/verify-code', '/api/auth/logout',

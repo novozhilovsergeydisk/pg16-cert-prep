@@ -7,24 +7,71 @@
     const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('pg16-offline'):null;
     let message='Подготовка для работы без интернета…',connected=false,syncMode='auto';
     let networkTail=Promise.resolve();
+    let storageUnavailable=false;
+    const STORAGE_TIMEOUT_MS=2000;
+    const SIGNED_OUT_KEY='pg16-offline-signed-out';
     const owner=crypto.randomUUID();
-    const storageError=()=>new Error('Не удалось сохранить данные на устройстве. Освободите место и повторите действие.');
+    const storageError=(message='Локальное хранилище тренажёра недоступно.')=>Object.assign(new Error(message),{storage:true});
     function database(){
-        if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
-            const r=indexedDB.open('pg16-offline',1);
-            r.onupgradeneeded=()=>r.result.createObjectStore('records');
-            r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();dbPromise=null;};resolve(r.result);};
-            r.onerror=()=>reject(storageError());r.onblocked=()=>reject(new Error('Закройте другие вкладки тренажёра для обновления хранилища.'));
-        });return dbPromise;
+        if(storageUnavailable)return Promise.reject(storageError());
+        if(!dbPromise){
+            dbPromise=new Promise((resolve,reject)=>{
+                let request;
+                try{request=indexedDB.open('pg16-offline',1);}catch{reject(storageError());return;}
+                let expired=false;
+                const fail=error=>{expired=true;clearTimeout(timeout);reject(error);};
+                const timeout=setTimeout(()=>fail(storageError()),STORAGE_TIMEOUT_MS);
+                request.onupgradeneeded=()=>{
+                    if(expired){request.transaction.abort();return;}
+                    request.result.createObjectStore('records');
+                };
+                request.onsuccess=()=>{
+                    const db=request.result;
+                    if(expired){db.close();return;}
+                    clearTimeout(timeout);
+                    db.onversionchange=()=>{db.close();dbPromise=null;};
+                    resolve(db);
+                };
+                request.onerror=()=>fail(storageError());
+                request.onblocked=()=>fail(storageError('Закройте другие вкладки тренажёра для обновления хранилища.'));
+            }).catch(error=>{dbPromise=null;throw error;});
+        }
+        return dbPromise;
     }
-    async function read(key){const db=await database();return new Promise((resolve,reject)=>{const tx=db.transaction('records');const r=tx.objectStore('records').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(storageError());});}
-    async function modify(key,fn){
-        const db=await database();return new Promise((resolve,reject)=>{
-            const tx=db.transaction('records','readwrite'),s=tx.objectStore('records');let value,error;
-            const r=s.get(key);r.onsuccess=()=>{try{value=fn(r.result);if(value===undefined)s.delete(key);else s.put(value,key);}catch(e){error=e;tx.abort();}};
-            tx.oncomplete=()=>resolve(value);tx.onabort=tx.onerror=()=>reject(error || storageError());
+    async function record(key,change){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+            let tx,store,request;
+            try{
+                tx=db.transaction('records',change?'readwrite':'readonly');
+                store=tx.objectStore('records');
+                request=store.get(key);
+            }catch{reject(storageError());return;}
+            let value,error,expired=false;
+            const timeout=setTimeout(()=>{
+                try{tx.abort();}catch(cause){
+                    // A write already committing must report its actual outcome before a caller retries.
+                    if(change&&cause.name==='InvalidStateError')return;
+                }
+                expired=true;
+                reject(storageError());
+            },STORAGE_TIMEOUT_MS);
+            request.onsuccess=()=>{
+                if(expired)return;
+                try{
+                    value=change?change(request.result):request.result;
+                    if(change){
+                        if(value===undefined)store.delete(key);
+                        else store.put(value,key);
+                    }
+                }catch(cause){error=cause;tx.abort();}
+            };
+            tx.oncomplete=()=>{clearTimeout(timeout);resolve(value);};
+            tx.onabort=()=>{clearTimeout(timeout);reject(error || storageError());};
         });
     }
+    const read=key=>record(key);
+    const modify=(key,fn)=>record(key,fn);
     async function write(key,value){return modify(key,()=>value);}
     function empty(me){return {me,base:{},queue:[],cursor:'0',sequence:0,lastTime:0,offset:0,ready:false,historyReady:false,version:null};}
     async function update(fn){if(!account)throw new Error('Сначала войдите в приложение');const uid=account.me.id;
@@ -72,12 +119,48 @@
         if(account.ready&&!account.historyReady)message+=' · История загружена не полностью';
         paint();
     }
-    async function boot(){
-        const meta=await read('meta');syncMode=meta?.syncMode || 'auto';
+    function disableStorage(){
+        storageUnavailable=true;
+        account=null;catalog=null;
+        clearInterval(timer);clearTimeout(retryTimer);
+        dbPromise?.then(db=>db.close()).catch(()=>{});
+    }
+    function markSignedOut(signedOut=true){
+        // Keep the logout intent available if IndexedDB later stops responding.
+        try{
+            if(signedOut)root.localStorage.setItem(SIGNED_OUT_KEY,'1');
+            else root.localStorage.removeItem(SIGNED_OUT_KEY);
+        }catch{}
+    }
+    function signedOut(){
+        try{return root.localStorage.getItem(SIGNED_OUT_KEY)==='1';}catch{return false;}
+    }
+    async function boot(onStorageFailure){
+        // Start the safe profile request while opening the local database.
+        const remote=net('/api/me');
+        remote.catch(()=>{});
+        let meta;
+        try{meta=await read('meta');}
+        catch(error){
+            if(!onStorageFailure(error))throw error;
+            if(signedOut())throw Object.assign(new Error(''),{login:true});
+            return remote;
+        }
+        syncMode=meta?.syncMode || 'auto';
         if(meta?.logoutPending){try{await post('/api/auth/logout',{});await write('meta',{...meta,logoutPending:false});}catch{}throw Object.assign(new Error(''),{login:true});}
-        if(meta?.locked)throw Object.assign(new Error(''),{login:true});
-        try{return await net('/api/me');}catch(e){
-            if((e.network || e.status===401) && meta?.active){const s=await read('account:'+meta.active);if(s?.ready){account=s;catalog=await read('catalog:'+s.version);message=e.status===401?'Для синхронизации войдите снова':'Нет связи с сервером';return {...s.me,offline:true};}}
+        if(meta?.locked||signedOut())throw Object.assign(new Error(''),{login:true});
+        try{return await remote;}catch(e){
+            if((e.network || e.status===401 || e.status>=500) && meta?.active){
+                try{
+                    const saved=await read('account:'+meta.active);
+                    const savedCatalog=saved?.ready?await read('catalog:'+saved.version):null;
+                    if(savedCatalog){
+                        account=saved;catalog=savedCatalog;
+                        message=e.status===401?'Для синхронизации войдите снова':'Нет связи с сервером';
+                        return {...saved.me,offline:true};
+                    }
+                }catch(error){if(!onStorageFailure(error))throw error;}
+            }
             throw e;
         }
     }
@@ -386,10 +469,11 @@
         if(pending&&hasDOM&&!confirm('Есть результаты, ещё не отправленные на сервер. Выйти и сохранить их на устройстве до повторного входа?'))return false;
         const meta=await read('meta');
         await write('meta',{...meta,locked:true,logoutPending:true});
+        markSignedOut();
         try{await post('/api/auth/logout',{});await write('meta',{...meta,locked:true,logoutPending:false});}catch{}
         account=null;catalog=null;return true;
     }
-    async function afterLogin(me){const m=await read('meta');syncMode=m?.syncMode || 'auto';await write('meta',{...m,locked:false,logoutPending:false,active:me.id,syncMode});}
+    async function afterLogin(me){const m=await read('meta');syncMode=m?.syncMode || 'auto';await write('meta',{...m,locked:false,logoutPending:false,active:me.id,syncMode});markSignedOut(false);}
     async function background(){const m=await read('meta');if(!m?.active||m.locked||m.logoutPending)return;
         device=m.device;syncMode=m.syncMode || 'auto';account=await read('account:'+m.active);catalog=account?.version?await read('catalog:'+account.version):null;await sync();}
     function aiContext(context){const s=find(context.batch_id);return s?.legacy_id?{...context,batch_id:s.legacy_id}:null;}
@@ -402,7 +486,7 @@
             document.getElementById('pwa-install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;document.getElementById('pwa-install').hidden=true;}};
         });
     }
-    root.PGOffline={boot,use,request,sync,setSyncMode,saveDraft,logout,afterLogin,background,aiContext,profile,
+    root.PGOffline={boot,use,disableStorage,markSignedOut,request,sync,setSyncMode,saveDraft,logout,afterLogin,background,aiContext,profile,
         document:url=>catalog?.documents[url],ready:()=>!!account?.ready,connected:()=>connected,syncMode:()=>syncMode,
         report:e=>{message=e.message;paint();},inspect:()=>({pending:account?.queue.filter(x=>!x.acked).length||0,ready:account?.ready,historyReady:account?.historyReady,busy,syncedAt:account?.syncedAt||0,syncMode})};
 })(typeof self!=='undefined'?self:globalThis);

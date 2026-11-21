@@ -52,6 +52,7 @@
     let loginRequest = '';
     let privacyReturn = 'login';
     let viewRevision = 0;
+    let offlineStorageFailed = false;
     const ai = typeof window.createAiAssistant === 'function' ? window.createAiAssistant({ api })
         : { reset() {}, setUser() {}, offer() {}, isAvailable: () => Promise.resolve(false) };
     if (typeof window.createAiAssistant !== 'function') {
@@ -438,9 +439,8 @@
         $('login-confirm').disabled = true;
         try {
             const me = await postJson('/api/auth/verify', { token: loginToken });
-            await window.PGOffline?.afterLogin(me);
             loginToken = null;
-            startApp(me);
+            await startApp(me, { signedIn: true });
         } catch (err) {
             loginToken = null;
             showLogin();
@@ -461,8 +461,7 @@
         $('code-submit').disabled = true;
         try {
             const me = await postJson('/api/auth/verify-code', { email: loginEmail, request_id: loginRequest, code });
-            await window.PGOffline?.afterLogin(me);
-            await startApp(me);
+            await startApp(me, { signedIn: true });
         } catch (err) {
             showError(err.message);
         } finally {
@@ -485,6 +484,7 @@
             if (err.message) showError('Не удалось выйти, попробуйте ещё раз');
             return;
         }
+        window.PGOffline?.markSignedOut();
         clearSavedExam();
         // Перезагрузка стирает из памяти и страницы всё, что было загружено в сеансе:
         // токен открытой ссылки, личные и административные данные, ответы незавершённых запросов.
@@ -554,16 +554,42 @@
         }
     }
 
-    async function startApp(me) {
+    function showStartupMessage(message, retry = false) {
+        const status = $('startup-message');
+        status.textContent = message;
+        status.hidden = !message;
+        $('startup-retry').hidden = !retry;
+    }
+
+    function handleOfflineStorageFailure(error) {
+        if (!error.storage) return false;
+        offlineStorageFailed = true;
+        window.PGOffline.disableStorage();
+        reportClientError({ kind: 'local', operation: 'offline-storage' });
+        return true;
+    }
+
+    async function startApp(me, { signedIn = false } = {}) {
         if (!me.id) me = await api('/api/me');
         const initialSection = location.hash.slice(2);
         user = me;
-        if (window.PGOffline) {
-            try { await window.PGOffline.use(me); }
-            catch (err) { reportClientError({ kind: 'local', operation: 'start-pwa' }); showError(err.message); }
+        if (window.PGOffline && !offlineStorageFailed) {
+            try {
+                if (signedIn) await window.PGOffline.afterLogin(me);
+                await window.PGOffline.use(me);
+            } catch (err) {
+                if (!handleOfflineStorageFailure(err)) {
+                    reportClientError({ kind: 'local', operation: 'start-pwa' });
+                    showError(err.message);
+                }
+            }
             me = window.PGOffline.profile() || me;
             user = me;
         }
+        if (signedIn && offlineStorageFailed) window.PGOffline.markSignedOut(false);
+        showStartupMessage(offlineStorageFailed
+            ? 'Тренажёр работает через интернет. Локальное хранилище недоступно, синхронизация приостановлена.'
+            : '');
         ai.setUser(me);
         applyAccent(me.accent);
         applyTheme(me.theme);
@@ -629,11 +655,19 @@
 
     async function init() {
         if (takeLoginLink()) return;
+        showStartupMessage('Запускаю тренажёр…');
         const finishStartup = watchOperation('start-pwa');
         try {
-            await startApp(window.PGOffline ? await window.PGOffline.boot() : await api('/api/me'));
+            await startApp(window.PGOffline ? await window.PGOffline.boot(handleOfflineStorageFailure) : await api('/api/me'));
         } catch (err) {
+            if (err.network || err.status >= 500 || NO_RESPONSE.includes(err.kind)) {
+                showStartupMessage(offlineStorageFailed
+                    ? 'Нет связи с сервером, и локальное хранилище недоступно.'
+                    : 'Нет связи с сервером. Сохранённые материалы на этом устройстве недоступны.', true);
+                return;
+            }
             if (!err.login && !err.network && !err.status) reportClientError({ kind: 'local', operation: 'start-pwa' });
+            showStartupMessage('');
             showLogin();
             if (err.message) showError(err.message);
         } finally { finishStartup(); }
@@ -806,7 +840,10 @@
         if (element.closest('section')?.hidden) return;
         offerAi(element, context);
     });
-    function practiceKey(kind) { return user ? 'pg16-practice:' + user.email + ':' + kind : null; }
+    function practiceKey(kind) {
+        if (!user) return null;
+        return (offlineStorageFailed ? 'pg16-online-practice:' : 'pg16-practice:') + user.email + ':' + kind;
+    }
     function readPractice(kind) {
         try {
             const p = JSON.parse(localStorage.getItem(practiceKey(kind)) || 'null');
@@ -1011,7 +1048,8 @@
             });
         } catch (err) {
             if (revision !== viewRevision) return;
-            showError(err.message);
+            if (NO_RESPONSE.includes(err.kind)) showStartupMessage('Не удалось загрузить темы. Проверьте связь и повторите попытку.', true);
+            else showError(err.message);
         } finally { finishLoading(); }
         if (revision === viewRevision) $('categories-loading').hidden = true;
         checkSavedExam();
@@ -1260,7 +1298,8 @@
     // Правильных ответов в нём нет: браузер их не получает до завершения экзамена.
 
     function savedExamKey() {
-        return user ? 'pg16-exam:' + user.email : null;
+        if (!user) return null;
+        return (offlineStorageFailed ? 'pg16-online-exam:' : 'pg16-exam:') + user.email;
     }
 
     function saveExam() {
@@ -2217,6 +2256,7 @@
         showCheckCard();
     });
     $('check-back').addEventListener('click', loadCategories);
+    $('startup-retry').addEventListener('click', () => location.reload());
 
     $('practice-resume-button').addEventListener('click', resumePractice);
     $('options').addEventListener('change', () => savePractice('training'));
