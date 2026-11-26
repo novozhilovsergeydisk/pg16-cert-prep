@@ -8,19 +8,20 @@
     let message='Подготовка для работы без интернета…',connected=false,syncMode='auto';
     let networkTail=Promise.resolve();
     let storageUnavailable=false;
-    const STORAGE_TIMEOUT_MS=2000;
+    const OPEN_TIMEOUT_MS=2000;
+    const TRANSACTION_TIMEOUT_MS=15000;
     const SIGNED_OUT_KEY='pg16-offline-signed-out';
     const owner=crypto.randomUUID();
     const storageError=(message='Локальное хранилище тренажёра недоступно.')=>Object.assign(new Error(message),{storage:true});
     function database(){
         if(storageUnavailable)return Promise.reject(storageError());
         if(!dbPromise){
-            dbPromise=new Promise((resolve,reject)=>{
+            const opening=new Promise((resolve,reject)=>{
                 let request;
                 try{request=indexedDB.open('pg16-offline',1);}catch{reject(storageError());return;}
                 let expired=false;
                 const fail=error=>{expired=true;clearTimeout(timeout);reject(error);};
-                const timeout=setTimeout(()=>fail(storageError()),STORAGE_TIMEOUT_MS);
+                const timeout=setTimeout(()=>fail(storageError()),OPEN_TIMEOUT_MS);
                 request.onupgradeneeded=()=>{
                     if(expired){request.transaction.abort();return;}
                     request.result.createObjectStore('records');
@@ -30,23 +31,34 @@
                     if(expired){db.close();return;}
                     clearTimeout(timeout);
                     db.onversionchange=()=>{db.close();dbPromise=null;};
+                    db.onclose=()=>{if(dbPromise===opening)dbPromise=null;};
                     resolve(db);
                 };
                 request.onerror=()=>fail(storageError());
                 request.onblocked=()=>fail(storageError('Закройте другие вкладки тренажёра для обновления хранилища.'));
             }).catch(error=>{dbPromise=null;throw error;});
+            dbPromise=opening;
         }
         return dbPromise;
     }
-    async function record(key,change){
-        const db=await database();
+    async function record(key,change,retry=true){
+        const connection=database();
+        const db=await connection;
         return new Promise((resolve,reject)=>{
             let tx,store,request;
             try{
                 tx=db.transaction('records',change?'readwrite':'readonly');
                 store=tx.objectStore('records');
                 request=store.get(key);
-            }catch{reject(storageError());return;}
+            }catch(cause){
+                // Mobile browsers may close a connection while the page is suspended.
+                if(retry && !tx && cause.name==='InvalidStateError' && !storageUnavailable){
+                    db.close();
+                    if(dbPromise===connection)dbPromise=null;
+                    resolve(record(key,change,false));
+                }else reject(storageError());
+                return;
+            }
             let value,error,expired=false;
             const timeout=setTimeout(()=>{
                 try{tx.abort();}catch(cause){
@@ -55,7 +67,7 @@
                 }
                 expired=true;
                 reject(storageError());
-            },STORAGE_TIMEOUT_MS);
+            },account?.ready ? TRANSACTION_TIMEOUT_MS : OPEN_TIMEOUT_MS);
             request.onsuccess=()=>{
                 if(expired)return;
                 try{
