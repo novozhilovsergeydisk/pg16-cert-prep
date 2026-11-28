@@ -176,7 +176,7 @@
         let probe;
 
         function showOffline(offline) {
-            const message = offline ? 'Нет интернета' : '';
+            const message = offline ? 'Нет связи с сервером' : '';
             if (status.textContent !== message) {
                 status.textContent = message;
                 connectionChanged(!offline);

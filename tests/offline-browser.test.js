@@ -86,7 +86,7 @@ test('PWA cold launch offline, all learning modes, materials and recovery withou
     assert.equal(await connectionStatus.isVisible(), false);
     await context.setOffline(true);
     await connectionStatus.waitFor({state:'visible'});
-    assert.equal(await connectionStatus.textContent(), 'Нет интернета');
+    assert.equal(await connectionStatus.textContent(), 'Нет связи с сервером');
     await page.close();const offline=await context.newPage();offline.setDefaultTimeout(15000);
     await offline.goto(base);await offline.locator('#categories .card').first().waitFor();
     const offlineStatus = offline.locator(statusSelector);
@@ -118,7 +118,7 @@ test('Mobile connection indicator detects request failure while the browser repo
     await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
     await status.waitFor({state:'visible'});
     assert.equal(await page.evaluate(() => navigator.onLine), true);
-    assert.equal(await status.textContent(), 'Нет интернета');
+    assert.equal(await status.textContent(), 'Нет связи с сервером');
     await page.unroute('**/api/me');
     await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
     await status.waitFor({state:'hidden'});
