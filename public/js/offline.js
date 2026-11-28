@@ -42,8 +42,23 @@
         return dbPromise;
     }
     async function record(key,change,retry=true){
+        const elapsed = {};
+        let phase = 'open';
+        let phaseStart = performance.now();
+        function advance(next) {
+            const now = performance.now();
+            elapsed[phase] = Math.round(now - phaseStart);
+            phase = next;
+            phaseStart = now;
+        }
+        function diagnostic() {
+            return { phase, timings: { ...elapsed, [phase]: Math.round(performance.now() - phaseStart) } };
+        }
         const connection=database();
-        const db=await connection;
+        let db;
+        try { db = await connection; }
+        catch (cause) { throw Object.assign(storageError(cause.message), { idb: diagnostic() }); }
+        advance('read');
         return new Promise((resolve,reject)=>{
             let tx,store,request;
             try{
@@ -56,30 +71,35 @@
                     db.close();
                     if(dbPromise===connection)dbPromise=null;
                     resolve(record(key,change,false));
-                }else reject(storageError());
+                }else reject(Object.assign(storageError(), { idb: diagnostic() }));
                 return;
             }
             let value,error,expired=false;
             const timeout=setTimeout(()=>{
                 try{tx.abort();}catch(cause){
                     // A write already committing must report its actual outcome before a caller retries.
-                    if(change&&cause.name==='InvalidStateError')return;
+                    if(change&&cause.name==='InvalidStateError'){
+                        if(hasDOM)root.dispatchEvent(new CustomEvent('pg16-idb-slow',{detail:diagnostic()}));
+                        return;
+                    }
                 }
                 expired=true;
-                reject(storageError());
+                reject(Object.assign(storageError(), { idb: diagnostic() }));
             },account?.ready ? TRANSACTION_TIMEOUT_MS : OPEN_TIMEOUT_MS);
             request.onsuccess=()=>{
                 if(expired)return;
                 try{
+                    advance(change ? 'prepare' : 'commit');
                     value=change?change(request.result):request.result;
                     if(change){
-                        if(value===undefined)store.delete(key);
-                        else store.put(value,key);
+                        advance('write');
+                        const write = value===undefined ? store.delete(key) : store.put(value,key);
+                        write.onsuccess = () => advance('commit');
                     }
                 }catch(cause){error=cause;tx.abort();}
             };
             tx.oncomplete=()=>{clearTimeout(timeout);resolve(value);};
-            tx.onabort=()=>{clearTimeout(timeout);reject(error || storageError());};
+            tx.onabort=()=>{clearTimeout(timeout);reject(Object.assign(error || storageError(), { idb: diagnostic() }));};
         });
     }
     const read=key=>record(key);

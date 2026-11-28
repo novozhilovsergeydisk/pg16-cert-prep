@@ -266,6 +266,10 @@
         flushReports();
     }
 
+    window.addEventListener('pg16-idb-slow', event => {
+        reportClientError({ kind: 'local', idb: event.detail });
+    });
+
     function watchOperation(operation) {
         const started = Date.now();
         const key = operationPrefix + operation;
@@ -327,7 +331,7 @@
                 const local = await window.PGOffline.request(url, options);
                 if (local.handled) return local.value;
             } catch (err) {
-                reportClientError({ kind: 'local', path: url, ms: Date.now() - started });
+                reportClientError({ kind: 'local', path: url, ms: Date.now() - started, idb: err.idb });
                 throw err;
             }
         }
@@ -817,7 +821,7 @@
         const actor = user;
         draftWrites = draftWrites.catch(() => {}).then(() => user === actor ? window.PGOffline.saveDraft(kind, copy) : undefined);
         draftWrites.catch(err => {
-            reportClientError({ kind: 'local', operation: 'save-draft' });
+            reportClientError({ kind: 'local', operation: 'save-draft', idb: err.idb });
             showError(err.message); window.PGOffline.report(err);
         });
     }

@@ -163,6 +163,15 @@ test('Отчёт о прерванной локальной операции с�
     assert.deepEqual(lines, ['client operation-interrupted path=- status=0 ms=20000 screen=question user=- source=-:0 operation=submit-answer release=1eb973f']);
 });
 
+test('IndexedDB report logs only known phases and bounded integer durations', async () => {
+    const report = {kind:'local', idb:{phase:'commit', timings:{open:0, read:2, prepare:-1, write:'text', commit:15001, extra:42}}};
+    const send = () => captureLog(() => request('/api/client-errors', {method:'POST', body:report, ip:'203.0.113.9'}));
+    const prefix = 'client local path=- status=0 ms=0 screen=- user=- source=-:0';
+    assert.deepEqual((await send()).lines, [prefix + ' idb_phase=commit idb_open_ms=0 idb_read_ms=2 idb_commit_ms=15001']);
+    report.idb.phase = 'unknown';
+    assert.deepEqual((await send()).lines, [prefix]);
+});
+
 test('Отчёт страницы больше 2 КБ отклоняется, ошибка разбора тела попадает в журнал', async () => {
     const { result, lines } = await captureLog(() => request('/api/client-errors', { method: 'POST', body: { kind: 'js', x: 'x'.repeat(3000) }, ip: '203.0.113.4' }));
     assert.equal(result.status, 413);

@@ -7,6 +7,7 @@ const router = express.Router();
 // Свободного текста нет: путь, экран и файл принимаются только из списков ниже, числа — в пределах.
 // Частота и размер тела ограничены в server.js до разбора тела. Ответ всегда одинаковый.
 const KINDS = new Set(['timeout', 'network', 'gateway', 'server', 'js', 'local', 'operation-slow', 'operation-interrupted']);
+const IDB_PHASES = new Set(['open', 'read', 'prepare', 'write', 'commit']);
 const OPERATIONS = new Set(['start-pwa', 'offline-storage', 'load-categories', 'submit-answer', 'save-draft']);
 const PATHS = new Set([
     '/api/materials/networks',
@@ -31,6 +32,16 @@ router.post('/client-errors', async (req, res) => {
     const user = await sessionUserId(req);
     const operation = pick(report.operation, OPERATIONS);
     const release = typeof report.release === 'string' && /^[a-f0-9]{7,40}$/.test(report.release) ? report.release : null;
+    const idb = report.kind === 'local' ? report.idb : null;
+    const phase = pick(idb?.phase, IDB_PHASES);
+    const timings = [];
+    if (phase !== '-') {
+        timings.push('idb_phase=' + phase);
+        for (const name of IDB_PHASES) {
+            const ms = idb.timings?.[name];
+            if (Number.isInteger(ms) && ms >= 0 && ms <= 600000) timings.push('idb_' + name + '_ms=' + ms);
+        }
+    }
     console.warn([
         'client', report.kind,
         'path=' + apiPath(report.path),
@@ -41,6 +52,7 @@ router.post('/client-errors', async (req, res) => {
         'source=' + pick(report.source, SOURCES) + ':' + int(report.line, 1000000),
         ...(operation === '-' ? [] : ['operation=' + operation]),
         ...(release ? ['release=' + release] : []),
+        ...timings,
     ].join(' '));
     res.status(204).end();
 });

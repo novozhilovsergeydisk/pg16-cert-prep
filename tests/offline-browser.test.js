@@ -207,6 +207,45 @@ test('An answer in mistake review survives a closed connection and a slow Indexe
     const saved = await query('SELECT count(*)::int n FROM answer_log WHERE user_id=$1 AND training_batch_id IS NOT NULL',[f.uid]);
     assert.equal(saved.rows[0].n, 1);
 });
+test('Blocked IndexedDB read reports its phase and permits retry after reconnecting', async t => {
+    const f = await fixture(t), {page, context} = await f.device();
+    await page.locator('#categories .card').first().click();
+    await page.locator('#options input').first().check({force:true});
+    await synced(page);
+    await context.setOffline(true);
+    await page.evaluate(async () => {
+        const db = await new Promise(resolve => {
+            const open = indexedDB.open('pg16-offline', 1);
+            open.onsuccess = () => resolve(open.result);
+        });
+        const tx = db.transaction('records', 'readwrite');
+        const store = tx.objectStore('records');
+        const deadline = performance.now() + 22000;
+        let held = true;
+        window.releaseTestTransaction = () => { held = false; };
+        function hold() {
+            store.get('lease').onsuccess = () => { if (held && performance.now() < deadline) hold(); };
+        }
+        hold();
+        tx.oncomplete = () => db.close();
+    });
+    await page.locator('#submit').click();
+    await page.locator('#error').waitFor({timeout:25000});
+    const delivered = page.waitForResponse(response => response.url().endsWith('/api/client-errors')
+        && response.request().postDataJSON()?.path === '/api/answers' && response.status() === 204);
+    await page.evaluate(() => window.releaseTestTransaction());
+    await context.setOffline(false);
+    const { idb } = (await delivered).request().postDataJSON();
+    assert.equal(idb.phase, 'read');
+    assert.ok(idb.timings.read >= 14900);
+    assert.equal(idb.timings.write, undefined);
+    await page.locator('#submit').click();
+    await page.locator('#result').waitFor();
+    await synced(page);
+    const saved = await query('SELECT count(*)::int n FROM answer_log WHERE user_id=$1', [f.uid]);
+    assert.equal(saved.rows[0].n, 1);
+});
+
 test('Mobile PWA resumes training and saves an answer while startup sync is waiting', async t => {
     const f = await fixture(t), {page} = await f.device();
     await page.locator('#categories .card').first().click();
