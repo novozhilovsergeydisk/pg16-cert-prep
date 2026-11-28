@@ -28,8 +28,12 @@
             if (generalContainer) { generalContainer.textContent = ''; generalContainer.hidden = true; }
             generalContainer = null;
             generalMounted = false;
-            const version = ++accountRevision;
-            availability = user ? api('/api/ai/status').then((data) => version === accountRevision && data.enabled)
+            ++accountRevision;
+            refreshAccess(Boolean(user) && navigator.onLine !== false);
+        }
+        function refreshAccess(online) {
+            const version = accountRevision;
+            availability = online ? api('/api/ai/status').then((data) => version === accountRevision && data.enabled)
                 .catch(() => false) : Promise.resolve(false);
         }
         function element(tag, className, text) {
@@ -264,6 +268,6 @@
             });
             if (standalone) newDialogue();
         }
-        return { reset, setUser, offer, isAvailable: () => availability };
+        return { reset, setUser, refreshAccess, offer, isAvailable: () => availability };
     };
 })();

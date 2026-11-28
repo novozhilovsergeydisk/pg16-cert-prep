@@ -70,7 +70,7 @@ before(async () => {
 });
 beforeEach(() => {
     clock += 86400001;
-    configuration = { enabled: true, ownerId: owner.id };
+    configuration = { enabled: true, allowedIds: [owner.id] };
     calls = [];
     runner = async () => ({ answer: 'Проверенное пояснение' });
 });
@@ -91,6 +91,26 @@ test('AI access is explicitly personal, disabled by switch, and does not affect 
     assert.equal((await request('/api/ai/conversations', startBody())).status, 404);
     assert.equal((await request('/api/unrelated', null, null)).status, 200);
     assert.equal(calls.length, 0);
+});
+
+test('Two allowed accounts have separate conversations and jobs', async () => {
+    configuration.allowedIds.push(other.id);
+    const third = await user('user');
+    try {
+        const question = () => ({ mode: 'general', scope: 'general', message: 'Вопрос', request_id: crypto.randomUUID() });
+        for (const actor of [owner, other]) {
+            assert.equal((await request('/api/ai/status', null, actor)).body.enabled, true);
+            const started = await request('/api/ai/conversations', question(), actor);
+            assert.ok(started.body.job_id);
+            const peer = actor === owner ? other : owner;
+            assert.equal((await request('/api/ai/jobs/' + started.body.job_id, null, peer)).status, 404);
+            assert.equal((await request('/api/ai/conversations/' + started.body.conversation_id + '/messages',
+                { message: 'Ещё вопрос', request_id: crypto.randomUUID() }, peer)).status, 404);
+        }
+        assert.equal((await request('/api/ai/conversations', question(), third)).status, 404);
+    } finally {
+        await query('DELETE FROM users WHERE id=$1', [third.id]);
+    }
 });
 
 test('AI does not reveal an unanswered question or another user’s batch', async () => {
@@ -473,7 +493,7 @@ test('Deleting an account cascades to conversations, requests and complete messa
     const actor = await user('user');
     let jobId, conversationId;
     try {
-        await anotherRouter({ configuration: () => ({ enabled: true, ownerId: actor.id }) }, async (send) => {
+        await anotherRouter({ configuration: () => ({ enabled: true, allowedIds: [actor.id] }) }, async (send) => {
             const r = await send('/api/ai/conversations', { mode: 'general', scope: 'general', message: 'Текст для удаления', request_id: crypto.randomUUID() }, actor);
             jobId = r.body.job_id; conversationId = r.body.conversation_id;
             for (let i = 0; i < 100; i++) {

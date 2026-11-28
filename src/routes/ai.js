@@ -30,8 +30,8 @@ const STORAGE_MESSAGE = 'Не удалось сохранить историю �
 
 function settings() {
     const raw = process.env.AI_OWNER_USER_ID || '';
-    const ownerId = /^\d+$/.test(raw) ? Number(raw) : 0;
-    return { enabled: process.env.AI_ENABLED === '1' && Number.isSafeInteger(ownerId) && ownerId > 0, ownerId };
+    const allowedIds = raw.split(',').map(value => id(value.trim()));
+    return { enabled: process.env.AI_ENABLED === '1' && allowedIds.every(Boolean), allowedIds };
 }
 
 function id(value) {
@@ -48,7 +48,7 @@ function createAiRouter({ pool = require('../config/db'), requireAuth = authenti
     const unsaved = new Map();
     const allowed = (user) => {
         const config = configuration();
-        return config.enabled && user && user.id === config.ownerId;
+        return config.enabled && user && config.allowedIds.includes(user.id);
     };
     router.use('/ai', requireAuth);
     router.use('/ai', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });

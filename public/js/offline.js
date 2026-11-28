@@ -252,10 +252,15 @@
         if(syncMode==='auto')setTimeout(()=>sync(),0);
         return syncMode;
     }
+    function setConnected(value){
+        if(connected===value)return;
+        connected=value;
+        if(hasDOM)root.dispatchEvent(new CustomEvent('pg16-connection',{detail:value}));
+    }
     async function performSync(options={}){
         if(!account)return;
         if(busy){rerun=true;return;}
-        if(navigator.onLine===false){connected=false;status();return;}
+        if(navigator.onLine===false){setConnected(false);status();return;}
         const uid=account.me.id;
         const lease=await modify('lease',x=>x&&x.until>Date.now()&&x.owner!==owner?x:{owner,until:Date.now()+15000}).catch(()=>null);
         if(!lease||lease.owner!==owner){clearTimeout(retryTimer);retryTimer=setTimeout(()=>sync(options),2000);return;}
@@ -266,7 +271,7 @@
             await ensureActor(uid);
             const me=await net('/api/me');await ensureActor(uid);
             if(me.id!==uid)throw Object.assign(new Error('Для синхронизации войдите в прежний аккаунт'),{status:401});
-            connected=true;
+            setConnected(true);
             account=await read('account:'+uid);
             // Finish a previously interrupted download before acknowledging newer events.
             if(account.staged)await pull(uid);
@@ -289,7 +294,7 @@
             await restorePointers();status();
             if(hasDOM)root.dispatchEvent(new CustomEvent('pg16-synced'));
         }catch(e){
-            connected=!e.network;
+            setConnected(!e.network && e.status!==401);
             message=e.status===401?'Для синхронизации войдите снова':e.network?'Нет связи с сервером · ожидают отправки: '+(account?.queue.filter(x=>!x.acked).length || 0):e.message;
             if(e.status===409&&e.data?.reset)await update(s=>{s.cursor='0';s.base={};s.staged=null;s.historyReady=false;});
             // Apply receipts and conflicts even when a later event could not be accepted.

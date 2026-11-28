@@ -54,7 +54,7 @@
     let viewRevision = 0;
     let offlineStorageFailed = false;
     const ai = typeof window.createAiAssistant === 'function' ? window.createAiAssistant({ api })
-        : { reset() {}, setUser() {}, offer() {}, isAvailable: () => Promise.resolve(false) };
+        : { reset() {}, setUser() {}, refreshAccess() {}, offer() {}, isAvailable: () => Promise.resolve(false) };
     if (typeof window.createAiAssistant !== 'function') {
         queueMicrotask(() => reportClientError({ kind: 'js', source: 'ai.js' }));
     }
@@ -75,6 +75,7 @@
         const previousSection = sectionOf(activeView);
         const section = sectionOf(name);
         if (previousSection && previousSection !== section) sectionScroll.set(previousSection, window.scrollY);
+        pendingAiOffer = null;
         ai.reset({ preserveGeneral: Boolean(user) });
         viewRevision += 1;
         activeView = name;
@@ -176,7 +177,10 @@
 
         function showOffline(offline) {
             const message = offline ? 'Нет интернета' : '';
-            if (status.textContent !== message) status.textContent = message;
+            if (status.textContent !== message) {
+                status.textContent = message;
+                connectionChanged(!offline);
+            }
         }
 
         async function check() {
@@ -317,7 +321,7 @@
 
     async function api(url, options) {
         if (options?.method === 'POST' && url === '/api/exam/check') await draftWrites;
-        if (window.PGOffline && url !== '/api/me') {
+        if (window.PGOffline && url !== '/api/me' && !url.startsWith('/api/ai/')) {
             const started = Date.now();
             try {
                 const local = await window.PGOffline.request(url, options);
@@ -335,6 +339,7 @@
             reportClientError({ kind, path: url, status: 0, ms });
             throw requestFailed(kind);
         }
+        if (response.status === 401 && url === '/api/ai/status') return { enabled: false };
         if (response.status === 401) {
             // Сеанс истёк или его нет: показать вход без сообщения об ошибке.
             showLogin();
@@ -571,6 +576,7 @@
 
     async function startApp(me, { signedIn = false } = {}) {
         if (!me.id) me = await api('/api/me');
+        const offlineBoot = Boolean(me.offline);
         const initialSection = location.hash.slice(2);
         user = me;
         if (window.PGOffline && !offlineStorageFailed) {
@@ -590,7 +596,7 @@
         showStartupMessage(offlineStorageFailed
             ? 'Тренажёр работает через интернет. Локальное хранилище недоступно, синхронизация приостановлена.'
             : '');
-        ai.setUser(me);
+        ai.setUser(offlineBoot ? null : me);
         applyAccent(me.accent);
         applyTheme(me.theme);
         const trainingPointer = readPractice('training'), checkPointer = readPractice('check');
@@ -600,9 +606,7 @@
         $('user-email').textContent = me.email;
         $('user-bar').hidden = false;
         $('open-admin').hidden = me.role !== 'admin';
-        ai.isAvailable().then((available) => {
-            if (user === me) $('nav-ai').hidden = !available;
-        });
+        updateAiVisibility();
         await loadCategories({ route: false });
         if (user === me && activeView !== 'categories') {
             history.replaceState({ section: sectionOf(activeView) }, '', '#/' + sectionOf(activeView));
@@ -817,10 +821,30 @@
             showError(err.message); window.PGOffline.report(err);
         });
     }
+    let visibilityRevision = 0;
+    async function updateAiVisibility() {
+        const revision = ++visibilityRevision;
+        const actor = user;
+        const available = actor && await ai.isAvailable() && navigator.onLine !== false && !$('connection-status').textContent;
+        if (revision !== visibilityRevision || actor !== user) return;
+        document.documentElement.classList.toggle('ai-unavailable', !available);
+        $('nav-ai').hidden = !available;
+        if (!available && activeView === 'ai') await navigateSection('training');
+        if (available && pendingAiOffer && !pendingAiOffer.element.closest('section')?.hidden)
+            offerAi(pendingAiOffer.element, pendingAiOffer.context);
+    }
+    function connectionChanged(online) {
+        if (!user) return;
+        ai.refreshAccess(online && navigator.onLine !== false);
+        updateAiVisibility();
+    }
+    window.addEventListener('offline', () => connectionChanged(false));
+    window.addEventListener('online', () => connectionChanged(true));
+    window.addEventListener('pg16-connection', event => connectionChanged(event.detail));
     let pendingAiOffer = null;
     function offerAi(element, context) {
         if (window.PGOffline?.ready()) {
-            if (!window.PGOffline.connected()) { element.textContent = 'Для ответа ИИ требуется интернет'; return; }
+            if (!window.PGOffline.connected()) { pendingAiOffer = { element, context }; return; }
             if (context.batch_id) {
                 const mapped = window.PGOffline.aiContext(context);
                 if (!mapped) {

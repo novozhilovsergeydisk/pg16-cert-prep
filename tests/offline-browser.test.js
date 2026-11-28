@@ -42,6 +42,42 @@ async function answer(page,batch,kind='training'){
         {training_batch_id:batch.id,question_id:batch.questions[0].id,answer:Object.keys(batch.questions[0].options)[0]};
     return page.evaluate(async({body,kind})=>(await PGOffline.request(kind==='check'?'/api/option-checks':'/api/answers',{method:'POST',body:JSON.stringify(body)})).value,{body,kind});
 }
+test('Allowed phone account hides AI offline and restores it after server confirmation', async t => {
+    const f = await fixture(t);
+    const saved = [process.env.AI_ENABLED, process.env.AI_OWNER_USER_ID];
+    process.env.AI_ENABLED = '1';
+    process.env.AI_OWNER_USER_ID = '2147483647,' + f.uid;
+    t.after(() => {
+        for (const [i, key] of ['AI_ENABLED', 'AI_OWNER_USER_ID'].entries()) {
+            if (saved[i] === undefined) delete process.env[key];
+            else process.env[key] = saved[i];
+        }
+    });
+    const { context, page } = await f.device();
+    await page.locator('#nav-ai').click();
+    await page.locator('#ai-home textarea').waitFor();
+    await page.route('**/api/me', route => route.request().method() === 'HEAD' ? route.abort() : route.continue());
+    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    await page.locator('#connection-status').waitFor();
+    assert.equal(await page.evaluate(() => navigator.onLine), true);
+    await page.locator('#ai-home textarea').waitFor({ state: 'hidden' });
+    await page.unroute('**/api/me');
+    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+    await page.locator('#nav-ai').click();
+    await page.locator('#ai-home textarea').waitFor();
+    await context.setOffline(true);
+    await page.locator('#nav-ai').waitFor({ state: 'hidden' });
+    await page.locator('#ai-home textarea').waitFor({ state: 'hidden' });
+    await page.goto(base + '/#/ai');
+    await page.reload();
+    await page.locator('#categories .card').first().waitFor();
+    assert.equal(await page.locator('#nav-ai').isVisible(), false);
+    assert.equal(await page.locator('#ai-home textarea').isVisible(), false);
+    await context.setOffline(false);
+    await page.locator('#nav-ai').click();
+    await page.locator('#ai-home textarea').waitFor();
+});
+
 test('PWA cold launch offline, all learning modes, materials and recovery without duplicate results',async t=>{
     const f=await fixture(t),{context,page}=await f.device();
     const manifest=await page.evaluate(async()=>await (await fetch('/manifest.webmanifest')).json());assert.equal(manifest.display,'standalone');
@@ -211,7 +247,12 @@ test('A local answer error and an interrupted operation reach the server after o
         operation:'submit-answer', screen:'question', started:Date.now() - 20000,
     })));
     await page.reload();
-    await page.waitForFunction(() => Object.keys(localStorage).filter(key => key.startsWith('pg16-report:')).length === 2);
+    await page.waitForFunction(() => {
+        const reports = Object.keys(localStorage).filter(key => key.startsWith('pg16-report:'))
+            .map(key => JSON.parse(localStorage.getItem(key)));
+        return reports.some(report => report.kind === 'local' && report.path === '/api/answers')
+            && reports.some(report => report.kind === 'operation-interrupted' && report.operation === 'submit-answer');
+    });
     const delivered = ['local', 'operation-interrupted'].map(kind => page.waitForResponse(response =>
         response.url().endsWith('/api/client-errors') && response.status() === 204 && response.request().postDataJSON()?.kind === kind));
     await context.setOffline(false);

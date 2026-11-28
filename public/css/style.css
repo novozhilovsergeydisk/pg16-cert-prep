@@ -1192,3 +1192,5 @@ h2 { color: var(--fg); font-size: 1.3rem; letter-spacing: -.025em; }
 .sync-panel p { margin: 0 0 .6rem; }
 #sync-conflicts { margin-top: 1rem; }
 #sync-conflicts button { margin: .3rem; }
+
+.ai-unavailable #ai-home, .ai-unavailable #ai-question, .ai-unavailable #ai-check { display: none; }
