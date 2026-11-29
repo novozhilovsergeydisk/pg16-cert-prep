@@ -422,14 +422,16 @@
         if(p==='/api/mistakes'){const latest=latestAnswers();return done(catalog.questions.filter(q=>latest.get(q.id)?.correct===false).map(C.publicQuestion));}
         if((p==='/api/training/batches'||p==='/api/option-checks/batches')&&method==='POST'){
             const kind=p.includes('option-checks')?'check':'training',latest=latestAnswers();
-            let qs=shuffle(catalog.questions.filter(q=>body.mode==='mistakes'?latest.get(q.id)?.correct===false:q.category_id===body.category_id));
+            const onlyNew=kind==='training'&&body.mode!=='mistakes'&&profile().only_new_questions===true;
+            let qs=shuffle(catalog.questions.filter(q=>body.mode==='mistakes'?latest.get(q.id)?.correct===false:
+                q.category_id===body.category_id&&(!onlyNew||!latest.has(q.id))));
             if(kind==='training')qs.sort((a,b)=>{
                 const x=latest.get(a.id),y=latest.get(b.id),rank=x=>!x?0:!x.correct?1:2;
                 return rank(x)-rank(y)||(x?.correct&&y?.correct?Date.parse(x.answered_at)-Date.parse(y.answered_at):0);
             });
             else {const seen=new Map();logs().checks.forEach(a=>seen.set(a.question_id,Date.parse(a.answered_at)));qs.sort((a,b)=>(seen.get(a.id)||0)-(seen.get(b.id)||0));}
             if(body.mode!=='mistakes')qs=qs.slice(0,kind==='check'?16:body.limit||16);
-            if(!qs.length)return done(kind==='check'?{id:null,cards:[]}:{id:null,questions:[]});
+            if(!qs.length)return done(kind==='check'?{id:null,cards:[]}:{id:null,questions:[],...(onlyNew?{only_new_questions:true}:{})});
             qs=shuffle(qs);const trueCount=Math.floor(qs.length/2)+(qs.length%2&&Math.random()<0.5?1:0);
             const wanted=shuffle(qs.map((q,i)=>i<trueCount));
             const id=crypto.randomUUID();
@@ -471,7 +473,10 @@
         }
         if(p.startsWith('/api/exam/history/')){const id=p.split('/').at(-1),s=find(id);if(s?.finished)return done(C.examResult(s));
             const row=account.base.exam_history?.[id];if(row?.snapshot)return done(row.snapshot);throw new Error('Разбор ещё не загружен');}
-        if(p==='/api/me/theme'||p==='/api/me/accent'){const field=p.split('/').at(-1);await emit('profile',null,{field,value:body[field]});return done(body);}
+        if(p==='/api/me/theme'||p==='/api/me/accent'||p==='/api/me/only-new-questions'){
+            const field=p.split('/').at(-1).replaceAll('-','_');
+            if(field==='only_new_questions'&&typeof body[field]!=='boolean')throw new Error('Некорректное значение настройки');
+            await emit('profile',null,{field,value:body[field]});return done(body);}
         return {handled:false};
     }
     async function saveDraft(kind,data){

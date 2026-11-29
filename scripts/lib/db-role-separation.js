@@ -4,7 +4,7 @@ const path = require('node:path');
 const OWNER = 'pg16_owner';
 const MATRIX = {
     categories: {}, questions: {},
-    users: { insert: 'email last_login_at', update: 'last_login_at accent theme' },
+    users: { insert: 'email last_login_at', update: 'last_login_at accent theme only_new_questions' },
     login_tokens: { insert: 'token_hash email expires_at code_hash request_hash', update: 'used_at attempts', delete: true },
     sessions: { insert: 'token_hash user_id expires_at', delete: true },
     answer_log: { insert: 'user_id question_id correct training_batch_id selected_answer' },
@@ -255,11 +255,16 @@ async function apply(c, state) {
         await c.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
         await c.query(`REVOKE ALL ON SCHEMA public FROM ${qi(state.runtime)}`);
         await c.query(`GRANT USAGE ON SCHEMA public TO ${qi(state.runtime)}`);
+        const usersColumns = new Set((await c.query(`SELECT attname FROM pg_attribute
+            WHERE attrelid='public.users'::regclass AND attnum>0 AND NOT attisdropped`)).rows.map(r => r.attname));
         for (const [name, m] of Object.entries(MATRIX)) {
             if (m.select !== false) await c.query(`GRANT SELECT ON ${relation(name)} TO ${qi(state.runtime)}`);
             if (m.delete) await c.query(`GRANT DELETE ON ${relation(name)} TO ${qi(state.runtime)}`);
             for (const [priv, cols] of [['INSERT', m.insert], ['UPDATE', m.update]]) {
-                if (cols) await c.query(`GRANT ${priv} (${cols.split(' ').map(qi).join(',')}) ON ${relation(name)} TO ${qi(state.runtime)}`);
+                if (cols) {
+                    const columns = cols.split(' ').filter(col => col !== 'only_new_questions' || usersColumns.has(col));
+                    await c.query(`GRANT ${priv} (${columns.map(qi).join(',')}) ON ${relation(name)} TO ${qi(state.runtime)}`);
+                }
             }
         }
         await c.query(`GRANT USAGE ON SEQUENCE ${USAGE.map(relation).join(',')} TO ${qi(state.runtime)}`);

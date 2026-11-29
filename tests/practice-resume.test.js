@@ -17,7 +17,7 @@ async function fixture(t){
  const token=crypto.randomBytes(32).toString('base64url'),otherToken=crypto.randomBytes(32).toString('base64url');
  for(const [uid,sid]of[[id,token],[other,otherToken]])await query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",[crypto.createHash('sha256').update(sid).digest(),uid]);
  let context;t.after(async()=>{await context?.close();await query('DELETE FROM users WHERE id=ANY($1::int[])',[[id,other]]);await query('DELETE FROM questions WHERE id=ANY($1::int[])',[ids]);await query('DELETE FROM categories WHERE id=$1',[category])});
- async function request(path,body,auth=token){const r=await fetch(base+'/api'+path,{method:body?'POST':'GET',headers:{...(auth?{Cookie:'sid='+auth}:{}),'Content-Type':'application/json','X-Forwarded-For':ip},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});return{status:r.status,body:await r.json()}}
+ async function request(path,body,auth=token,headers={}){const r=await fetch(base+'/api'+path,{method:body?'POST':'GET',headers:{...(auth?{Cookie:'sid='+auth}:{}),'Content-Type':'application/json','X-Forwarded-For':ip,...headers},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});return{status:r.status,body:await r.json()}}
  async function page(){context=await browser.newContext({viewport:{width:390,height:844},extraHTTPHeaders:{'X-Forwarded-For':ip}});await context.route('**/js/offline.js',r=>r.abort());
  // Автоматизация выполняет reload быстрее человека: сохраняем штатный темп API.
  let nextRequest=0;await context.route('**/api/**',async route=>{const slot=Math.max(Date.now(),nextRequest);nextRequest=slot+110;await new Promise(r=>setTimeout(r,Math.max(0,slot-Date.now())));try{await route.continue()}catch{if(!route.request().frame().page().isClosed())throw new Error('Resume fixture request failed')}}); await context.addCookies([{name:'sid',value:token,url:base,httpOnly:true,sameSite:'Lax'}]);const p=await context.newPage();p.setDefaultTimeout(7000);const errors=[];p.on('pageerror',()=>errors.push(true));t.after(()=>assert.equal(errors.length,0));await p.goto(base);await p.locator('#categories .card').filter({hasText:name}).waitFor();return p}
@@ -70,6 +70,42 @@ for(const mode of ['training','check'])for(const saved of [false,true])test('Los
  }
  assert.equal((await query('SELECT count(*)::int n FROM '+(training?'answer_log':'option_check_answers')+' WHERE user_id=$1',[f.id])).rows[0].n,1);
 });
+test('Profile preference limits new topic training to unanswered questions', async t => {
+ const f = await fixture(t);
+ const setting = '/me/only-new-questions';
+ const create = () => f.request('/training/batches', { category_id: f.category });
+ const answer = (id, questionId, key) => f.request('/answers', { training_batch_id: id, question_id: questionId, answer: key });
+ assert.equal((await f.request('/me')).body.only_new_questions, false);
+ assert.equal((await f.request(setting, { only_new_questions: true }, null)).status, 401);
+ assert.equal((await f.request(setting, { only_new_questions: true }, undefined, { Origin: 'https://example.test' })).status, 403);
+ assert.equal((await f.request(setting, { only_new_questions: 'true' })).status, 400);
+ assert.equal((await f.request('/me')).body.only_new_questions, false);
+ const ordinary = (await create()).body;
+ assert.equal(ordinary.questions.length, 3);
+ assert.equal((await answer(ordinary.id, f.ids[0], 'A')).status, 200);
+ assert.equal((await answer(ordinary.id, f.ids[1], 'B')).status, 200);
+ assert.equal((await f.request(setting, { only_new_questions: true })).status, 200);
+ assert.equal((await f.request('/me', null, f.otherToken)).body.only_new_questions, false);
+ const newQuestions = (await create()).body;
+ assert.deepEqual(newQuestions.questions.map(q => q.id), [f.ids[2]]);
+ assert.equal((await f.request('/training/batches', { mode: 'mistakes' })).body.questions[0].id, f.ids[1]);
+ assert.equal((await f.request('/training/batches/' + ordinary.id + '/resume')).body.questions.length, 3);
+ assert.equal((await answer(newQuestions.id, f.ids[2], 'A')).status, 200);
+ assert.deepEqual((await create()).body, { id: null, questions: [], only_new_questions: true });
+ const p = await f.page();
+ const category = p.locator('#categories .card').filter({ hasText: f.name });
+ await category.click();
+ await p.locator('#error').filter({ hasText: 'В этой теме больше нет новых вопросов' }).waitFor();
+ assert.equal(await category.isVisible(), true);
+ await p.locator('#user-bar summary').click();
+ const checkbox = p.getByRole('checkbox', { name: 'Только новые вопросы' });
+ assert.equal(await checkbox.isChecked(), true);
+ const preferenceSaved = p.waitForResponse(response => response.url().endsWith(setting) && response.ok());
+ await checkbox.uncheck();
+ await preferenceSaved;
+ assert.equal((await create()).body.questions.length, 3);
+});
+
 test('A saved mistakes batch is hidden only when the current mistake count is zero', async t => {
  const f = await fixture(t);
  const p = await f.page();

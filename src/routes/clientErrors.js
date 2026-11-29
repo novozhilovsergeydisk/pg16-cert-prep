@@ -11,7 +11,7 @@ const IDB_PHASES = new Set(['open', 'read', 'prepare', 'write', 'commit']);
 const OPERATIONS = new Set(['start-pwa', 'offline-storage', 'load-categories', 'submit-answer', 'save-draft']);
 const PATHS = new Set([
     '/api/materials/networks',
-    '/api/me', '/api/me/accent', '/api/me/theme', '/api/auth/request', '/api/auth/peek', '/api/auth/verify', '/api/auth/verify-code', '/api/auth/logout',
+    '/api/me', '/api/me/accent', '/api/me/theme', '/api/me/only-new-questions', '/api/auth/request', '/api/auth/peek', '/api/auth/verify', '/api/auth/verify-code', '/api/auth/logout',
     '/api/categories', '/api/questions', '/api/training/batches', '/api/training/batches/:id', '/api/answers', '/api/option-checks', '/api/option-checks/batches',
     '/api/exam', '/api/exam/check', '/api/exam/history', '/api/exam/history/:id', '/api/mistakes', '/api/stats', '/api/materials/interview', '/api/materials/memory', '/api/materials/syscalls', '/api/materials/planner', '/api/materials/xact', '/api/materials/acid', '/api/materials/changelog', '/api/practice/01', '/api/practice/02', '/api/practice/03', '/api/practice/04', '/api/practice/05', '/api/practice/06', '/api/practice/07', '/api/practice/08', '/api/practice/09', '/api/practice/10', '/api/practice/11', '/api/practice/12', '/api/practice/13', '/api/practice/14', '/api/practice/15', '/api/practice/16', '/api/practice/17', '/api/practice/18', '/api/practice/19', '/api/practice/20',
     '/api/admin/users', '/api/admin/users/:id', '/api/admin/hard-questions',

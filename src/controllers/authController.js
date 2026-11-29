@@ -126,7 +126,7 @@ async function openSession(client, res, email) {
     const user = await client.query(
         `INSERT INTO users (email, last_login_at) VALUES ($1, now())
          ON CONFLICT (email) DO UPDATE SET last_login_at = now()
-         RETURNING id, email, role, accent, theme`,
+         RETURNING id, email, role, accent, theme, only_new_questions`,
         [email]
     );
     await client.query('DELETE FROM sessions WHERE expires_at < now()');
@@ -137,7 +137,7 @@ async function openSession(client, res, email) {
     );
     await client.query('COMMIT');
     res.cookie(COOKIE_NAME, sid, { ...cookieOptions(), maxAge: SESSION_DAYS * 24 * HOUR_MS });
-    res.json({ id: user.rows[0].id, email: user.rows[0].email, role: user.rows[0].role, accent: user.rows[0].accent, theme: user.rows[0].theme, release });
+    res.json({ ...user.rows[0], release });
 }
 
 // Показывает, в какой аккаунт ведёт ссылка, не расходуя её: страница подтверждения пишет «Вход как …»,
@@ -259,7 +259,8 @@ async function logout(req, res) {
 }
 
 function getMe(req, res) {
-    res.json({ id: req.user.id, email: req.user.email, role: req.user.role, accent: req.user.accent, theme: req.user.theme, release });
+    const { id, email, role, accent, theme, only_new_questions } = req.user;
+    res.json({ id, email, role, accent, theme, only_new_questions, release });
 }
 
 // Цвет кнопок и ссылок; тот же список проверяет ограничение users_accent_check (миграция 106).
@@ -296,4 +297,18 @@ async function setTheme(req, res) {
     }
 }
 
-module.exports = { requestLink, peekLink, verifyLink, verifyCode, logout, getMe, setAccent, setTheme, normalizeEmail };
+async function setOnlyNewQuestions(req, res) {
+    const value = req.body?.only_new_questions;
+    if (typeof value !== 'boolean') {
+        return res.status(400).json({ error: 'Некорректное значение настройки' });
+    }
+    try {
+        await pool.query('UPDATE users SET only_new_questions = $1 WHERE id = $2', [value, req.user.id]);
+        res.json({ only_new_questions: value });
+    } catch (err) {
+        noteError(res, err);
+        res.status(500).json({ error: 'Не удалось сохранить настройку. Попробуйте ещё раз.' });
+    }
+}
+
+module.exports = { requestLink, peekLink, verifyLink, verifyCode, logout, getMe, setAccent, setTheme, setOnlyNewQuestions, normalizeEmail };

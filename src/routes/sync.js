@@ -10,6 +10,7 @@ const router = express.Router();
 const digest = x => crypto.createHash('sha256').update(x).digest('hex');
 const bad = (message='Некорректные данные синхронизации',status=400) => Object.assign(new Error(message),{status});
 const collections = new Set(['users','training_batches','answer_log','option_check_batches','option_check_answers','exam_history','sync_attempts']);
+const profileValues = {theme: ['auto','light','dark'], accent: ['blue','beige','green','graphite'], only_new_questions: [true,false]};
 
 router.use(['/sync','/offline'], requireAuth, (req,res,next)=>{res.set('Cache-Control','no-store');next();});
 
@@ -160,7 +161,7 @@ router.post('/sync/events',async(req,res)=>{
             let state=null;
             if(e.kind==='profile') {
                 const p=e.payload;
-                if(!p||!['theme','accent'].includes(p.field)||!(p.field==='theme'?['auto','light','dark']:['blue','beige','green','graphite']).includes(p.value))throw bad();
+                if(!p||typeof p.field!=='string'||!Object.hasOwn(profileValues,p.field)||!profileValues[p.field].includes(p.value))throw bad();
                 await c.query(`UPDATE users SET ${p.field}=$2 WHERE id=$1`,[req.user.id,p.value]);
             } else if(e.kind==='create') {
                 const existing=await c.query('SELECT 1 FROM sync_attempts WHERE user_id=$1 AND id=$2',[req.user.id,e.attempt_id]);

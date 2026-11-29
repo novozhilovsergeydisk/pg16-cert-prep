@@ -27,6 +27,7 @@ async function createTrainingBatch(req, res) {
     const mode = body.mode === undefined ? 'category' : body.mode;
     const categoryId = parseId(body.category_id);
     const limit = body.limit === undefined ? 16 : parseId(body.limit);
+    const onlyNew = mode === 'category' && req.user.only_new_questions === true;
     if (!['category', 'mistakes'].includes(mode) || (mode === 'category' && (!categoryId || !limit || limit > 200))) {
         return res.status(400).json({ error: 'Некорректные параметры тренировки' });
     }
@@ -45,10 +46,10 @@ async function createTrainingBatch(req, res) {
                      WHERE user_id=$1 AND question_id=q.id
                      ORDER BY answered_at DESC, id DESC LIMIT 1
                  ) last ON true
-                 WHERE q.category_id=$2
+                 WHERE q.category_id=$2 AND (NOT $4::boolean OR last.answered_at IS NULL)
                  ORDER BY CASE WHEN last.answered_at IS NULL THEN 0 WHEN NOT last.correct THEN 1 ELSE 2 END,
                           CASE WHEN last.correct THEN last.answered_at END ASC NULLS FIRST, random()
-                 LIMIT $3`, [req.user.id, categoryId, limit]
+                 LIMIT $3`, [req.user.id, categoryId, limit, onlyNew]
             )).rows;
         } else {
             rows = (await pool.query(
@@ -59,7 +60,7 @@ async function createTrainingBatch(req, res) {
                  ) last ON last.question_id=q.id WHERE NOT last.correct`, [req.user.id]
             )).rows;
         }
-        if (!rows.length) return res.json({ id: null, questions: [] });
+        if (!rows.length) return res.json({ id: null, questions: [], ...(onlyNew ? { only_new_questions: true } : {}) });
         const questions = shuffle(rows).map((q) => ({ ...q, order: shuffle(Object.keys(q.options)) }));
         const batch = await pool.query(
             `INSERT INTO training_batches(user_id, category_id, category_name, mode, questions)

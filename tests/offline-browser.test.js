@@ -111,6 +111,42 @@ test('PWA cold launch offline, all learning modes, materials and recovery withou
     assert.equal(first,3);assert.equal((await query('SELECT count(*)::int n FROM option_check_answers WHERE user_id=$1',[f.uid])).rows[0].n,1);
     await synced(offline);assert.equal((await query('SELECT count(*)::int n FROM answer_log WHERE user_id=$1',[f.uid])).rows[0].n,first);
 });
+test('Only new questions works offline and the profile preference synchronizes', async t => {
+    const f = await fixture(t);
+    const { context, page } = await f.device();
+    await context.setOffline(true);
+    const category = await page.evaluate(async () => (await PGOffline.request('/api/categories')).value[0]);
+    const createBatch = () => page.evaluate(async categoryId => {
+        const options = { method: 'POST', body: JSON.stringify({ category_id: categoryId, limit: 200 }) };
+        return (await PGOffline.request('/api/training/batches', options)).value;
+    }, category.id);
+    const ordinary = await createBatch();
+    await answer(page, ordinary);
+    await page.locator('#user-bar summary').click();
+    const setting = page.getByRole('checkbox', { name: 'Только новые вопросы' });
+    assert.equal(await setting.isChecked(), false);
+    await setting.check();
+    await page.waitForFunction(() => PGOffline.profile()?.only_new_questions === true);
+    const fresh = await createBatch();
+    assert.equal(fresh.questions.length, ordinary.questions.length - 1);
+    assert.ok(fresh.questions.every(q => q.id !== ordinary.questions[0].id));
+
+    await page.reload();
+    await page.locator('#user-bar summary').click();
+    assert.equal(await setting.isChecked(), true);
+    await context.setOffline(false);
+    await synced(page);
+    assert.equal((await query('SELECT only_new_questions FROM users WHERE id=$1', [f.uid])).rows[0].only_new_questions, true);
+    if (await page.locator('#user-bar').getAttribute('open') === null) {
+        await page.locator('#user-bar summary').click();
+    }
+    await setting.uncheck();
+    await page.waitForFunction(() => PGOffline.profile()?.only_new_questions === false);
+    assert.equal((await createBatch()).questions.length, ordinary.questions.length);
+    await synced(page);
+    assert.equal((await query('SELECT only_new_questions FROM users WHERE id=$1', [f.uid])).rows[0].only_new_questions, false);
+});
+
 test('Mobile connection indicator detects request failure while the browser reports online', async t => {
     const f = await fixture(t), {page} = await f.device();
     const status = page.locator('#connection-status');

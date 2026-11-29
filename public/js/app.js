@@ -591,6 +591,24 @@
         }
     }
 
+    async function changeOnlyNewQuestions() {
+        const setting = $('only-new-questions');
+        const accountId = user?.id;
+        if (!accountId) return;
+        const chosen = setting.checked;
+        setting.disabled = true;
+        showError('');
+        try {
+            const saved = await postJson('/api/me/only-new-questions', { only_new_questions: chosen });
+            if (user?.id === accountId) user.only_new_questions = saved.only_new_questions;
+        } catch (err) {
+            if (user?.id === accountId) showError(err.message || 'Не удалось сохранить настройку. Попробуйте ещё раз.');
+        } finally {
+            setting.checked = user?.only_new_questions === true;
+            setting.disabled = false;
+        }
+    }
+
     async function changeAccent() {
         const chosen = $('accent-select').value;
         const previous = user && ACCENTS.includes(user.accent) ? user.accent : 'blue';
@@ -645,6 +663,7 @@
         ai.setUser(offlineBoot ? null : me);
         applyAccent(me.accent);
         applyTheme(me.theme);
+        $('only-new-questions').checked = me.only_new_questions === true;
         const trainingPointer = readPractice('training'), checkPointer = readPractice('check');
         if (!modeTouched) setMode(Boolean(checkPointer && (!trainingPointer || checkPointer.updatedAt > trainingPointer.updatedAt)));
         $('release-name').textContent = me.release ? `${me.release.date} · ${me.release.commit}` : 'неизвестен';
@@ -1135,6 +1154,12 @@
         try {
             const batch = await postJson('/api/training/batches', { category_id: category.id, limit: PORTION_SIZE });
             if (revision !== viewRevision) return;
+            if (!batch.questions.length) {
+                showError(batch.only_new_questions
+                    ? 'В этой теме больше нет новых вопросов. Для повторения выключите «Только новые вопросы» в профиле.'
+                    : 'В этой теме пока нет вопросов.');
+                return;
+            }
             trainingBatchId = batch.id;
             questions = batch.questions;
         } catch (err) {
@@ -2423,6 +2448,7 @@
     $('logout').addEventListener('click', logout);
     $('accent-select').addEventListener('change', changeAccent);
     $('theme-select').addEventListener('change', changeTheme);
+    $('only-new-questions').addEventListener('change', changeOnlyNewQuestions);
     $('sync-mode-select').addEventListener('change', async (event) => {
         try {
             await window.PGOffline.setSyncMode(event.target.value);
@@ -2463,6 +2489,8 @@
         const profile = window.PGOffline.profile();
         if (profile?.id !== user.id) return;
         applyAccent(profile.accent); applyTheme(profile.theme);
+        user.only_new_questions = profile.only_new_questions === true;
+        if (!$('only-new-questions').disabled) $('only-new-questions').checked = user.only_new_questions;
         updatePracticeOffer();
         if (activeView === 'categories' && !practiceLoading) loadCategories({ route: false });
         if (activeView === 'stats') openStats();
