@@ -56,7 +56,6 @@
     };
     const PRACTICE_TOPICS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20'];
     const PRACTICE_BELOW = 0.7;
-    const START_MISTAKES_LABEL = 'Начать новую тренировку по ошибкам';
     let finishPractice = null;
     // Число верных ответов в текущей порции или в работе над ошибками.
     let portionScore = 0;
@@ -954,12 +953,9 @@
             return;
         }
         $('practice-resume').hidden = !pointer;
-        if (pointer) {
-            const position = (pointer.index + 1) + ' из ' + pointer.total;
-            $('practice-resume-text').textContent = mistakes
-                ? 'Начатая тренировка по ошибкам · вопрос ' + position
-                : pointer.name + ' · ' + (checkMode ? 'Подходит или нет · карточка ' : 'Тренировка · вопрос ') + position;
-        }
+        if (pointer) $('practice-resume-text').textContent = pointer.name + ' · '
+            + (checkMode ? 'Подходит или нет · карточка ' : 'Тренировка · вопрос ')
+            + (pointer.index + 1) + ' из ' + pointer.total;
     }
     function focusQuestion(id) {
         const node = $(id); node.tabIndex = -1;
@@ -1030,7 +1026,7 @@
             if (request !== mistakesRequest) return;
             mistakeCount = null;
         }
-        button.textContent = START_MISTAKES_LABEL + (mistakeCount === null ? '' : ' (' + mistakeCount + ')');
+        button.textContent = mistakeCount === null ? 'Работа над ошибками' : 'Работа над ошибками (' + mistakeCount + ')';
         button.disabled = mistakeCount === 0;
         updatePracticeOffer();
     }
