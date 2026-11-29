@@ -35,6 +35,25 @@
         '15.': 'dba1_15_replica_overview_physical.html',
         '16.': 'dba1_16_replica_overview_logical.html',
     };
+    // Видеолекции из официальной программы Postgres Professional DBA1 по PostgreSQL 16.
+    const DBA1_VIDEOS = {
+        '01.': ['6b6f0ca0a030eaac099287b1e5d2d3aa', 'migo2aX79Co'],
+        '02.': ['12e30744d4e2e532a544da79d6c1ec69', 'VI9XmAEYzpY'],
+        '03.': ['ae322ad50c6648e3a6ebde28cd90d51e', 'VTkZILeRMMk'],
+        '04.': ['6aa2aa47db3e7b8c2762a4e6b1c3368f', 'lLzKD-lN6I4'],
+        '05.': ['32b8ac93eadb07b30de20e5079fbf3cb', 'QV6ibQH1v7s'],
+        '06.': ['69423c495486681ac993001e1dad62f3', '65j0gQR4pqw'],
+        '07.': ['8ab374e59d982f57a9b3d42b444903c3', 'gjOWJ2phF90'],
+        '08.': ['f1f1d103c74b7767cd5e4dbd1041ea8a', 'TZKKSd4uL-I'],
+        '09.': ['2813df7fb5c201523204567e002630b9', '407EJkIekOI'],
+        '10.': ['e41cd9fab9fd89ad3a632a5573426fea', 'qdgEGPXBq2I'],
+        '11.': ['fdd560496dcabe1918abe827db493e58', 'YLBGuOVEAIY'],
+        '12.': ['880ff5595ec67e11e24b4ef7f6bec29b', 'PBz45n7Ko2w'],
+        '13.': ['46b1f6d91f334449d46041b72821bedf', 'Olj0iP5oYKg'],
+        '14.': ['1a571722f410dda6b34346cdc9a1521d', 'r8-B0KptBqk'],
+        '15.': ['3af2401dfbd46bd45782386b094eb8c9', 'FTZgf-snuNc'],
+        '16.': ['c1c74599ca98c828aa3a5aafc1f0d107', '0fQulDEBN5w'],
+    };
     const PRACTICE_TOPICS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20'];
     const PRACTICE_BELOW = 0.7;
     let finishPractice = null;
@@ -1082,6 +1101,7 @@
                     link.addEventListener('click', () => openPractice(practice));
                     item.appendChild(link);
                 }
+                appendVideoLinks(item, category);
                 list.appendChild(item);
             });
         } catch (err) {
@@ -1140,6 +1160,29 @@
             link.rel = 'noreferrer';
         }
         item.appendChild(link);
+    }
+
+    function appendVideoLinks(item, category) {
+        const video = DBA1_VIDEOS[category.name.slice(0, 3)];
+        if (!category.in_exam || !category.exam_allowed || !video) return;
+        const [rutube, youtube] = video;
+        const row = document.createElement('div');
+        row.className = 'card-videos';
+        row.append('Видеолекция: ');
+        const platforms = [
+            ['Rutube', 'https://rutube.ru/video/' + rutube + '/'],
+            ['YouTube', 'https://www.youtube.com/watch?v=' + youtube],
+        ];
+        for (const [label, url] of platforms) {
+            const link = document.createElement('a');
+            link.className = 'link';
+            link.textContent = label;
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            row.appendChild(link);
+        }
+        item.appendChild(row);
     }
 
     function practiceTopicOf(category) {
