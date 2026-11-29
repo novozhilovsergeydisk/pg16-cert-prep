@@ -70,6 +70,51 @@ for(const mode of ['training','check'])for(const saved of [false,true])test('Los
  }
  assert.equal((await query('SELECT count(*)::int n FROM '+(training?'answer_log':'option_check_answers')+' WHERE user_id=$1',[f.id])).rows[0].n,1);
 });
+test('A saved mistakes batch is hidden only when the current mistake count is zero', async t => {
+ const f = await fixture(t);
+ const p = await f.page();
+ const card = p.locator('#categories .card').filter({ hasText: f.name });
+ const mistakes = p.locator('#open-mistakes');
+ const resume = p.locator('#practice-resume');
+ const resumeText = p.locator('#practice-resume-text');
+
+ async function answer(key) {
+  await p.locator('#options .option:has(input[value="' + key + '"])').click();
+  await p.locator('#submit').click();
+  await p.locator('#result').waitFor({ state: 'visible' });
+ }
+
+ await card.click();
+ await answer('B');
+ await p.locator('#back').click();
+ await mistakes.filter({ hasText: '(1)' }).click();
+ await p.locator('#question-view').waitFor({ state: 'visible' });
+ await p.locator('#back').click();
+ await resumeText.filter({ hasText: 'Работа над ошибками' }).waitFor();
+
+ await p.locator('#practice-resume-button').click();
+ await answer('A');
+ await p.locator('#back').click();
+ await mistakes.filter({ hasText: '(0)' }).waitFor();
+ assert.equal(await resume.isVisible(), false);
+
+ await p.evaluate(() => {
+  const key = Object.keys(localStorage).find(key => /^pg16-(online-)?practice:.*:training$/.test(key));
+  const pointer = JSON.parse(localStorage.getItem(key));
+  delete pointer.mistakes;
+  localStorage.setItem(key, JSON.stringify(pointer));
+ });
+ await p.reload();
+ await mistakes.filter({ hasText: '(0)' }).waitFor();
+ assert.equal(await resume.isVisible(), false);
+
+ await card.click();
+ await p.locator('#question-view').waitFor({ state: 'visible' });
+ await p.locator('#back').click();
+ await mistakes.filter({ hasText: '(0)' }).waitFor();
+ await resumeText.filter({ hasText: f.name }).waitFor();
+});
+
 test('Legacy option batches restore safely or report a missing question without changing the portion',async t=>{
  const f=await fixture(t);const batch=(await f.request('/option-checks/batches',{category_id:f.category})).body;
  await query("UPDATE option_check_batches SET cards=(SELECT jsonb_agg(c-'snapshot') FROM jsonb_array_elements(cards) c) WHERE id=$1",[batch.id]);

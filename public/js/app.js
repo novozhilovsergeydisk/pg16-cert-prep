@@ -63,6 +63,8 @@
     const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
     let categories = [];
+    let mistakeCount = null;
+    let mistakesRequest = 0;
     let statsData = null;
     let statsMode = 'training';
     let categoryProgress = { training: new Map(), checks: new Map() };
@@ -434,6 +436,8 @@
 
     function showLogin() {
         user = null;
+        mistakeCount = null;
+        mistakesRequest += 1;
         ai.setUser(null);
         savedTraining.clear(); savedChecks.clear();
         unconfirmedAnswers.clear(); unconfirmedChecks.clear();
@@ -929,7 +933,7 @@
         const pending = training ? unconfirmedAnswers.has(key) : unconfirmedChecks.has(key);
         const draft = training ? collectAnswer($('options')) : (pending ? unconfirmedChecks.get(key) : null);
         try {
-            const pointer = { id, index: at, total, questionId,
+            const pointer = { id, index: at, total, questionId, mistakes: training && showSection,
                 name: training ? $('category-name').textContent : checkBatch.category_name,
                 draft, pending, updatedAt: Date.now() };
             localStorage.setItem(practiceKey(kind), JSON.stringify(pointer));
@@ -942,6 +946,12 @@
     }
     function updatePracticeOffer() {
         const pointer = readPractice(checkMode ? 'check' : 'training');
+        // В сохранениях старых версий тип работы определялся по названию порции.
+        const mistakes = !checkMode && (pointer?.mistakes ?? pointer?.name === 'Работа над ошибками');
+        if (mistakes && mistakeCount === 0) {
+            $('practice-resume').hidden = true;
+            return;
+        }
         $('practice-resume').hidden = !pointer;
         if (pointer) $('practice-resume-text').textContent = pointer.name + ' · '
             + (checkMode ? 'Подходит или нет · карточка ' : 'Тренировка · вопрос ')
@@ -1006,15 +1016,19 @@
     }
 
     async function refreshMistakes() {
+        const request = ++mistakesRequest;
         const button = $('open-mistakes');
         try {
             const list = await api('/api/mistakes');
-            button.textContent = 'Работа над ошибками (' + list.length + ')';
-            button.disabled = list.length === 0;
+            if (request !== mistakesRequest) return;
+            mistakeCount = list.length;
         } catch (err) {
-            button.textContent = 'Работа над ошибками';
-            button.disabled = false;
+            if (request !== mistakesRequest) return;
+            mistakeCount = null;
         }
+        button.textContent = mistakeCount === null ? 'Работа над ошибками' : 'Работа над ошибками (' + mistakeCount + ')';
+        button.disabled = mistakeCount === 0;
+        updatePracticeOffer();
     }
 
     async function startMistakes() {
