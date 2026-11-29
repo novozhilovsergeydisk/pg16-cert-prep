@@ -90,7 +90,9 @@ test('A saved mistakes batch is hidden only when the current mistake count is ze
  await mistakes.filter({ hasText: '(1)' }).click();
  await p.locator('#question-view').waitFor({ state: 'visible' });
  await p.locator('#back').click();
- await resumeText.filter({ hasText: 'Работа над ошибками' }).waitFor();
+ await resumeText.filter({ hasText: 'Начатая тренировка по ошибкам · вопрос 1 из 1' }).waitFor();
+ assert.equal(await p.locator('#practice-resume-button').textContent(), 'Продолжить тренировку');
+ assert.equal(await mistakes.textContent(), 'Начать новую тренировку по ошибкам (1)');
 
  await p.locator('#practice-resume-button').click();
  await answer('A');
