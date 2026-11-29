@@ -936,6 +936,12 @@ pre code {
 .ai-modes { margin: 0 0 1rem; padding: .7rem; border: 1px solid var(--border); border-radius: var(--radius); }
 .ai-modes label { display: inline-flex; align-items: center; gap: .4rem; margin: .3rem .8rem .3rem 0; }
 .ai-message { margin: 1rem 0; }
+.ai-message-user {
+    padding: .65rem .85rem;
+    border-inline-start: 3px solid var(--accent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-assistant > .hint { margin: 4px 0 0; }
 .ai-loading::before { content: ''; display: inline-block; box-sizing: border-box;

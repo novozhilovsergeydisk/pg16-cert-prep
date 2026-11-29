@@ -168,8 +168,8 @@
                 start.disabled = input.disabled = send.disabled = false;
                 resizeInput();
             }
-            function appendMessage(title, text) {
-                const message = element('div', 'ai-message');
+            function appendMessage(title, text, fromUser = false) {
+                const message = element('div', fromUser ? 'ai-message ai-message-user' : 'ai-message');
                 const content = element('div', 'ai-text');
                 renderText(content, text);
                 message.append(element('strong', '', title), content);
@@ -228,7 +228,7 @@
                             sources.appendChild(link);
                         });
                     }
-                    if (!pending.first || scope === 'general') appendMessage('Ваш вопрос', pending.message);
+                    if (!pending.first || scope === 'general') appendMessage('Ваш вопрос', pending.message, true);
                     appendMessage(scope === 'general' ? 'Ответ ИИ' : 'Пояснение ИИ', result.answer);
                     conversation = pending.conversation_id;
                     exhausted = result.turns >= result.max_turns;
