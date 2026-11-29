@@ -16,6 +16,25 @@
     let finishText = FINISH_PORTION;
     let finishHint = NEXT_PORTION_HINT;
     // Практикумы по темам (docs/practice); ссылка на итоге порции, если верных меньше PRACTICE_BELOW.
+    const LOCAL_MATERIALS = {
+        '04.': 'acid', '05.': 'xact', '07.': 'syscalls', '17.': 'interview',
+        '18.': 'memory', '19.': 'syscalls', '20.': 'planner', '21.': 'networks',
+    };
+    const DBA1_LECTURES = {
+        '01.': 'dba1_01_tools_install.html',
+        '02.': 'dba1_02_tools_psql.html',
+        '03.': 'dba1_03_tools_configuration.html',
+        '06.': 'dba1_06_arch_vacuum_overview.html',
+        '08.': 'dba1_08_data_databases.html',
+        '09.': 'dba1_09_data_catalog.html',
+        '10.': 'dba1_10_data_tablespaces.html',
+        '11.': 'dba1_11_data_lowlevel.html',
+        '12.': 'dba1_12_admin_monitoring.html',
+        '13.': 'dba1_13_access_overview.html',
+        '14.': 'dba1_14_backup_overview.html',
+        '15.': 'dba1_15_replica_overview_physical.html',
+        '16.': 'dba1_16_replica_overview_logical.html',
+    };
     const PRACTICE_TOPICS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20'];
     const PRACTICE_BELOW = 0.7;
     let finishPractice = null;
@@ -1053,16 +1072,7 @@
                 button.appendChild(count);
                 button.addEventListener('click', () => (checkMode ? startOptionCheck(category) : startCategory(category)));
                 item.appendChild(button);
-                // Материал к разделу; глава 7 материала о системных вызовах относится и к разделу 07.
-                const materialName = { '04.': 'acid', '05.': 'xact', '07.': 'syscalls', '17.': 'interview', '18.': 'memory', '19.': 'syscalls', '20.': 'planner', '21.': 'networks' }[category.name.slice(0, 3)] || null;
-                if (materialName) {
-                    const link = document.createElement('button');
-                    link.type = 'button';
-                    link.className = 'link card-link';
-                    link.textContent = 'Материал для изучения';
-                    link.addEventListener('click', () => openMaterial(materialName));
-                    item.appendChild(link);
-                }
+                appendStudyLink(item, category);
                 const practice = practiceTopicOf(category);
                 if (practice) {
                     const link = document.createElement('button');
@@ -1113,6 +1123,24 @@
     // поэтому выбор остаётся заблокированным до успешного ответа — при повторах и при возврате к вопросу.
     const unconfirmedAnswers = new Map();
     const answerKeyOf = (question) => (trainingBatchId || '-') + ':' + question.id;
+
+    function appendStudyLink(item, category) {
+        const topic = category.name.slice(0, 3);
+        const material = LOCAL_MATERIALS[topic];
+        const lecture = DBA1_LECTURES[topic];
+        if (!material && !lecture) return;
+        const link = document.createElement(material ? 'button' : 'a');
+        link.className = 'link card-link';
+        link.textContent = 'Материал для изучения';
+        if (material) {
+            link.type = 'button';
+            link.addEventListener('click', () => openMaterial(material));
+        } else {
+            link.href = 'https://edu.postgrespro.ru/16/dba1-16/' + lecture;
+            link.rel = 'noreferrer';
+        }
+        item.appendChild(link);
+    }
 
     function practiceTopicOf(category) {
         const topic = category.name.slice(0, 2);
