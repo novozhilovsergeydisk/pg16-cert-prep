@@ -937,6 +937,7 @@ pre code {
 .ai-modes label { display: inline-flex; align-items: center; gap: .4rem; margin: .3rem .8rem .3rem 0; }
 .ai-message { margin: 1rem 0; }
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-assistant > .hint { margin: 4px 0 0; }
 .ai-loading::before { content: ''; display: inline-block; box-sizing: border-box;
     width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
     border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;

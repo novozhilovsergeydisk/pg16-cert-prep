@@ -144,7 +144,7 @@
             observer.observe(input);
             resizeObservers.set(container, observer);
             form.hidden = true;
-            container.append(modes, start, status, history, sources, form);
+            container.append(modes, start, history, sources, form, status);
             if (standalone) {
                 modes.remove();
                 if (!container.closest('#ai-view')) container.prepend(element('h2', '', 'Спросить ИИ'));
