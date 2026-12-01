@@ -6,6 +6,8 @@ REMOTE_DIR=/root/backups/pg16_cert
 PATTERN='pg16_cert-*.sql.gz'
 LOCAL_DIR="$HOME/Backups/pg16-server"
 KEEP=12
+# Копия старше этого возраста считается тревогой, а не успешным обновлением.
+MAX_BACKUP_AGE_HOURS=${MAX_BACKUP_AGE_HOURS:-26}
 LOG="$LOCAL_DIR/pull.log"
 
 set -euo pipefail
@@ -173,7 +175,31 @@ name=${latest##*/}
 [[ "$name" =~ $BACKUP_RE ]] || fail 'сервер вернул недопустимое имя копии'
 FINAL="$LOCAL_DIR/$name"
 
+# Проверка свежести резервной копии по метке YYYYMMDD-HHMMSS в имени и/или mtime.
+check_backup_age() {
+    local target_file="$1" target_name="${1##*/}" backup_epoch=0 current_epoch age_hours
+    if [[ "$target_name" =~ pg16_cert-([0-9]{8})-([0-9]{6})\.sql\.gz ]]; then
+        local ts="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+        backup_epoch=$(date -j -f "%Y%m%d%H%M%S" "$ts" "+%s" 2>/dev/null || \
+            date -d "${BASH_REMATCH[1]:0:4}-${BASH_REMATCH[1]:4:2}-${BASH_REMATCH[1]:6:2} ${BASH_REMATCH[2]:0:2}:${BASH_REMATCH[2]:2:2}:${BASH_REMATCH[2]:4:2}" "+%s" 2>/dev/null || echo 0)
+    fi
+    if [ "$backup_epoch" -le 0 ] && [ -e "$target_file" ]; then
+        backup_epoch=$(stat -f "%m" "$target_file" 2>/dev/null || stat -c "%Y" "$target_file" 2>/dev/null || echo 0)
+    fi
+    if [ "$backup_epoch" -gt 0 ]; then
+        current_epoch=$(date "+%s")
+        age_hours=$(( (current_epoch - backup_epoch) / 3600 ))
+        log "Возраст копии $target_name: $age_hours ч. (максимум: $MAX_BACKUP_AGE_HOURS ч.)"
+        if [ "$age_hours" -gt "$MAX_BACKUP_AGE_HOURS" ]; then
+            log "Предупреждение: резервная копия $target_name устарела ($age_hours ч. > $MAX_BACKUP_AGE_HOURS ч.)"
+            osascript -e 'display notification "Внимание: резервная копия PostgreSQL устарела!" with title "pg16-cert-prep"' >/dev/null 2>&1 || :
+            fail "Резервная копия устарела ($age_hours ч.)"
+        fi
+    fi
+}
+
 if [ -f "$FINAL" ] && [ ! -L "$FINAL" ]; then
+    check_backup_age "$FINAL"
     log "уже есть: $name"
     prune
     exit 0
@@ -218,6 +244,9 @@ else
     fail 'в архиве нет COPY public.questions либо произошла ошибка чтения'
 fi
 [ -s "$PART" ] || fail 'скачан пустой файл'
+
+check_backup_age "$PART"
+
 mv "$PART" "$FINAL"
 PART=''
 chmod 600 "$FINAL"
