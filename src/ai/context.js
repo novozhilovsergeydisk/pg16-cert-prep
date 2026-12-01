@@ -47,4 +47,24 @@ async function loadContext(pool, userId, { mode, batch_id: batchId, question_id:
     return context;
 }
 
-module.exports = { loadContext };
+function stripEchoedContext(answer, context) {
+    if (!context.question) return answer;
+    // Some answers end with a copy of the question payload, either bare or in a Markdown fence.
+    const fence = /\n[ \t]*```$/.exec(answer);
+    const end = fence ? fence.index : answer.length;
+    if (answer.slice(0, end).trimEnd().at(-1) !== '}') return answer;
+    for (const start of answer.slice(0, end).matchAll(/\{(?=\s*"(?:version|mode|topic|question)"\s*:)/g)) {
+        let echoed;
+        try { echoed = JSON.parse(answer.slice(start.index, end)); }
+        catch { continue; }
+        if (echoed.mode !== context.mode || echoed.question !== context.question
+            || typeof echoed.correct_answer !== 'string'
+            || !echoed.options || typeof echoed.options !== 'object'
+            || !echoed.option_notes || typeof echoed.option_notes !== 'object') continue;
+        const prefix = answer.slice(0, start.index).trimEnd();
+        return fence ? prefix.replace(/(?:^|\n)[ \t]*```(?:json)?$/i, '').trimEnd() : prefix;
+    }
+    return answer;
+}
+
+module.exports = { loadContext, stripEchoedContext };

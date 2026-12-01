@@ -227,6 +227,45 @@ test('AI option-check mode requires a stored answer and obtains the displayed op
     assert.deepEqual(calls[1].context, { scope: 'general' });
 });
 
+for (const mode of ['training', 'option-check']) {
+    test('AI removes a repeated context before returning and storing the answer: ' + mode, async () => {
+        const explanation = 'Объяснение с примером JSON и SQL:\n```json\n{"mode":"demo","options":[1,2]}\n```\n\n`SELECT 1`';
+        runner = async ({ context }) => {
+            const { version, topic, ...echo } = context;
+            const suffix = mode === 'training' ? JSON.stringify(echo) : '```json\n' + JSON.stringify(echo, null, 2) + '\n```';
+            return { answer: explanation + '\n\n' + suffix };
+        };
+        const response = await request('/api/ai/conversations', startBody({
+            mode, batch_id: mode === 'training' ? batchId : optionBatch,
+        }));
+        assert.equal(response.status, 202);
+        const jobId = response.body.job_id;
+        assert.equal((await result(jobId)).body.answer, explanation);
+        const stored = await query("SELECT content FROM ai_messages WHERE request_id=$1 AND role='assistant'", [jobId]);
+        assert.equal(stored.rows[0].content, explanation);
+    });
+}
+
+test('AI preserves a JSON example at the end of an answer', async () => {
+    const answer = 'Пример структуры:\n```json\n{"mode":"training","question":"Пример","options":{},"correct_answer":"A","option_notes":{}}\n```';
+    runner = async () => ({ answer });
+    const response = await request('/api/ai/conversations', startBody());
+    assert.equal(response.status, 202);
+    assert.equal((await result(response.body.job_id)).body.answer, answer);
+});
+
+test('AI rejects a response containing only the context JSON without an explanation', async () => {
+    runner = async ({ context }) => ({ answer: '```json\n' + JSON.stringify(context) + '\n```' });
+    const response = await request('/api/ai/conversations', startBody());
+    assert.equal(response.status, 202);
+    const jobId = response.body.job_id;
+    const completed = await result(jobId);
+    assert.equal(completed.body.state, 'failed');
+    assert.equal(completed.body.error, 'Не удалось подготовить пояснение. Попробуйте другой вопрос.');
+    const stored = await query('SELECT content FROM ai_messages WHERE request_id=$1 AND role=$2', [jobId, 'assistant']);
+    assert.equal(stored.rows.length, 0);
+});
+
 test('AI failures give fixed messages, do not insert failed turns, and allow another attempt', async () => {
     runner = async () => { const err = new Error('Diagnostic text must stay private'); err.code = 'AI_TIMEOUT'; throw err; };
     const response = await request('/api/ai/conversations', startBody());

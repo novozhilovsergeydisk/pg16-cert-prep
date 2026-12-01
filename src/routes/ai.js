@@ -4,7 +4,7 @@ const { performance } = require('node:perf_hooks');
 const { requireAuth: authenticate } = require('../middleware/auth');
 const { noteError, logError } = require('../middleware/requestLog');
 const { runGateway: transport } = require('../ai/transport');
-const { loadContext } = require('../ai/context');
+const { loadContext, stripEchoedContext } = require('../ai/context');
 const { createAiHistory } = require('../ai/history');
 
 const MAX_TURNS = 6;
@@ -86,12 +86,15 @@ function createAiRouter({ pool = require('../config/db'), requireAuth = authenti
 
     async function execute(accepted, received) {
         const { row, lease, payload } = accepted;
-        let started, result, code;
+        let started, result, answer, code;
         try {
             await history.start(row, lease, now(), monotonic() - received.tick);
             started = monotonic();
             result = await runGateway(payload);
-            if (typeof result.answer !== 'string' || !result.answer.trim() || result.answer.length > 12000) {
+            if (typeof result.answer === 'string' && result.answer.length <= 12000) {
+                answer = stripEchoedContext(result.answer.trim(), payload.context);
+            }
+            if (!answer) {
                 const err = new Error('Invalid AI answer'); err.code = 'AI_INVALID'; throw err;
             }
         } catch (err) {
@@ -99,7 +102,7 @@ function createAiRouter({ pool = require('../config/db'), requireAuth = authenti
             code = MESSAGES[err.code] ? err.code : 'AI_UNAVAILABLE';
             result = { metrics: err.metrics };
         }
-        const completion = { row, answer: code ? undefined : result.answer.trim(), code,
+        const completion = { row, answer: code ? undefined : answer, code,
             metrics: result.metrics, finishedAt: now(), durationMs: monotonic() - received.tick,
             preparationMs: started === undefined ? null : started - received.tick,
             transportMs: started === undefined ? null : monotonic() - started };
