@@ -47,6 +47,17 @@ async function pageFor(t, handler) {
 const done = (answer, turns = 1) => ({ state: 'done', answer, turns, max_turns: 6,
     sources: [{ title: 'PostgreSQL 16', url: 'https://www.postgresql.org/docs/16/transaction-iso.html' }] });
 const reply = (route, json, status = 200) => route.fulfill({ status, json });
+const transientCodes = new Set(['40001', '40P01']);
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function retryTransient(operation, attempts = 5) {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+        try { return await operation(); }
+        catch (err) {
+            if (!transientCodes.has(err.code) || attempt === attempts - 1) throw err;
+            await pause(Math.min(50 * 2 ** attempt, 250));
+        }
+    }
+}
 
 test('AI UI shows explanation and dialogue, renders model text safely, and fits a phone', async (t) => {
     let turns = 0;
@@ -226,11 +237,16 @@ test('Full application offers AI only after a saved answer in both modes and sur
     const pool = require('../src/config/db');
     const query = async (sql, params) => {
         try { return await pool.query(sql, params); }
-        catch (_) { throw new Error('AI browser fixture query failed'); }
+        catch (err) {
+            const code = err && err.code ? ` (${err.code})` : '';
+            const wrapped = new Error(`AI browser fixture query failed${code}: ${err && err.message ? err.message : String(err)}`, { cause: err });
+            wrapped.code = err && err.code;
+            throw wrapped;
+        }
     };
     const oldEnabled = process.env.AI_ENABLED;
     const oldOwner = process.env.AI_OWNER_USER_ID;
-    let userId, categoryId, questionId, listener, context;
+    let userId, categoryId, questionId, listener, context, testFailure = null;
     const name = 'ИИ: проверка ' + crypto.randomUUID();
     try {
         userId = (await query('INSERT INTO users(email,role) VALUES($1,$2) RETURNING id',
@@ -301,14 +317,36 @@ test('Full application offers AI only after a saved answer in both modes and sur
         await page.locator('#result').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#result-status').textContent(), 'Верно');
         assert.equal(await page.getByRole('button', { name: 'Объяснить подробнее' }).count(), 0);
+    } catch (err) {
+        testFailure = err;
+        throw err;
     } finally {
-        if (context) await context.close();
-        if (listener) await new Promise((resolve) => listener.close(resolve));
-        if (userId) await query('DELETE FROM users WHERE id=$1', [userId]);
-        if (questionId) await query('DELETE FROM questions WHERE id=$1', [questionId]);
-        if (categoryId) await query('DELETE FROM categories WHERE id=$1', [categoryId]);
-        if (oldEnabled === undefined) delete process.env.AI_ENABLED; else process.env.AI_ENABLED = oldEnabled;
-        if (oldOwner === undefined) delete process.env.AI_OWNER_USER_ID; else process.env.AI_OWNER_USER_ID = oldOwner;
-        await pool.end();
+        const cleanupErrors = [];
+        const cleanupStep = async (label, operation) => {
+            try { await retryTransient(operation); }
+            catch (err) {
+                cleanupErrors.push(new Error(`${label}: ${err && err.message ? err.message : String(err)}`, { cause: err }));
+            }
+        };
+        if (context) {
+            try { await context.close(); }
+            catch (err) { cleanupErrors.push(new Error(`context close: ${err.message}`, { cause: err })); }
+        }
+        if (listener) {
+            try { await new Promise((resolve) => listener.close(resolve)); }
+            catch (err) { cleanupErrors.push(new Error(`listener close: ${err.message}`, { cause: err })); }
+        }
+        try {
+            if (userId) await cleanupStep('user cleanup', () => pool.query('DELETE FROM users WHERE id=$1', [userId]));
+            if (questionId) await cleanupStep('question cleanup', () => pool.query('DELETE FROM questions WHERE id=$1', [questionId]));
+            if (categoryId) await cleanupStep('category cleanup', () => pool.query('DELETE FROM categories WHERE id=$1', [categoryId]));
+        } finally {
+            if (oldEnabled === undefined) delete process.env.AI_ENABLED; else process.env.AI_ENABLED = oldEnabled;
+            if (oldOwner === undefined) delete process.env.AI_OWNER_USER_ID; else process.env.AI_OWNER_USER_ID = oldOwner;
+            try { await pool.end(); }
+            catch (err) { cleanupErrors.push(new Error(`pool close: ${err.message}`, { cause: err })); }
+        }
+        // Не подменяем ошибку самого теста ошибкой очистки.
+        if (!testFailure && cleanupErrors.length) throw cleanupErrors[0];
     }
 });

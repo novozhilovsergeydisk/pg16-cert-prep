@@ -1068,6 +1068,25 @@ test('Защитные заголовки есть, X-Powered-By не отдаё
     }
 });
 
+test('Ответы API не кэшируются, статические файлы — кэшируются', async () => {
+    const email = 'test-' + crypto.randomBytes(6).toString('hex') + TEST_DOMAIN;
+    const auth = await post('/api/auth/request', { email }, null);
+    assert.equal(auth.status, 200);
+    assert.equal(auth.headers.get('cache-control'), 'no-store', 'ответ входа не кэшируется');
+
+    for (const path of ['/api/me', '/api/stats']) {
+        const response = await fetch(base + path, { headers: { Cookie: cookieA } });
+        assert.equal(response.status, 200, path);
+        assert.equal(response.headers.get('cache-control'), 'no-store', `${path} не кэшируется`);
+        await response.arrayBuffer();
+    }
+
+    const staticFile = await fetch(base + '/js/app.js');
+    assert.equal(staticFile.status, 200);
+    assert.notEqual(staticFile.headers.get('cache-control'), 'no-store', 'статика не теряет кэширование');
+    await staticFile.arrayBuffer();
+});
+
 test('Просмотр ссылки показывает владельца и не расходует её', async () => {
     const { email, mail } = await requestCode();
     const token = tokenFromMail(mail);
