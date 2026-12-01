@@ -938,10 +938,11 @@ pre code {
 .ai-message { margin: 1rem 0; }
 .ai-message-user {
     padding: .65rem .85rem;
-    border-inline-start: 3px solid var(--accent);
+    border-inline-start: 4px solid var(--accent);
     border-radius: 8px;
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    background: color-mix(in srgb, var(--accent) 24%, var(--surface));
 }
+.ai-message-user > strong { color: color-mix(in srgb, var(--accent) 40%, var(--fg)); }
 .ai-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ai-assistant > .hint { margin: 4px 0 0; }
 .ai-loading::before { content: ''; display: inline-block; box-sizing: border-box;
