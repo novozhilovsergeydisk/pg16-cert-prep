@@ -3,9 +3,9 @@
 set -euo pipefail
 umask 022
 
-node_version=v24.22.2
+node_version=v24.22.3
 archive="node-$node_version-linux-x64.tar.xz"
-archive_sha256=48cc0e21e048790e54c0cf5749c2725005313d652651c40b7a21feb9697aaf75
+archive_sha256=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
 release_signer=5BE8A3F6C8A5C01D106C0AD820B1A390B168D356
 keyring_revision=481637f813e912c4aa3622d7964ab426c97b8e8d
 runtime_root=/opt/pg16-cert-prep
