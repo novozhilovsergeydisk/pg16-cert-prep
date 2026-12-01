@@ -48,6 +48,10 @@ const done = (answer, turns = 1) => ({ state: 'done', answer, turns, max_turns: 
     sources: [{ title: 'PostgreSQL 16', url: 'https://www.postgresql.org/docs/16/transaction-iso.html' }] });
 const reply = (route, json, status = 200) => route.fulfill({ status, json });
 const transientCodes = new Set(['40001', '40P01']);
+function fixtureError(label, err) {
+    const code = err?.code;
+    return new Error(transientCodes.has(code) ? `${label} (${code})` : label);
+}
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function retryTransient(operation, attempts = 5) {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -237,12 +241,7 @@ test('Full application offers AI only after a saved answer in both modes and sur
     const pool = require('../src/config/db');
     const query = async (sql, params) => {
         try { return await pool.query(sql, params); }
-        catch (err) {
-            const code = err && err.code ? ` (${err.code})` : '';
-            const wrapped = new Error(`AI browser fixture query failed${code}: ${err && err.message ? err.message : String(err)}`, { cause: err });
-            wrapped.code = err && err.code;
-            throw wrapped;
-        }
+        catch (err) { throw fixtureError('AI browser fixture query failed', err); }
     };
     const oldEnabled = process.env.AI_ENABLED;
     const oldOwner = process.env.AI_OWNER_USER_ID;
@@ -324,17 +323,15 @@ test('Full application offers AI only after a saved answer in both modes and sur
         const cleanupErrors = [];
         const cleanupStep = async (label, operation) => {
             try { await retryTransient(operation); }
-            catch (err) {
-                cleanupErrors.push(new Error(`${label}: ${err && err.message ? err.message : String(err)}`, { cause: err }));
-            }
+            catch (err) { cleanupErrors.push(fixtureError(label, err)); }
         };
         if (context) {
             try { await context.close(); }
-            catch (err) { cleanupErrors.push(new Error(`context close: ${err.message}`, { cause: err })); }
+            catch { cleanupErrors.push(new Error('AI browser fixture context close failed')); }
         }
         if (listener) {
             try { await new Promise((resolve) => listener.close(resolve)); }
-            catch (err) { cleanupErrors.push(new Error(`listener close: ${err.message}`, { cause: err })); }
+            catch { cleanupErrors.push(new Error('AI browser fixture listener close failed')); }
         }
         try {
             if (userId) await cleanupStep('user cleanup', () => pool.query('DELETE FROM users WHERE id=$1', [userId]));
@@ -344,7 +341,7 @@ test('Full application offers AI only after a saved answer in both modes and sur
             if (oldEnabled === undefined) delete process.env.AI_ENABLED; else process.env.AI_ENABLED = oldEnabled;
             if (oldOwner === undefined) delete process.env.AI_OWNER_USER_ID; else process.env.AI_OWNER_USER_ID = oldOwner;
             try { await pool.end(); }
-            catch (err) { cleanupErrors.push(new Error(`pool close: ${err.message}`, { cause: err })); }
+            catch (err) { cleanupErrors.push(fixtureError('AI browser fixture pool close failed', err)); }
         }
         // Не подменяем ошибку самого теста ошибкой очистки.
         if (!testFailure && cleanupErrors.length) throw cleanupErrors[0];

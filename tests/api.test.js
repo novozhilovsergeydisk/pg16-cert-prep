@@ -668,6 +668,7 @@ test('Тема сохраняется в профиле, неверное зна
     assert.equal((await get('/api/me', other.cookie)).body.theme, 'auto', 'тема одного пользователя не меняет другого');
     const foreign = await post('/api/me/theme', { theme: 'light' }, user.cookie, { Origin: 'https://evil.example' });
     assert.equal(foreign.status, 403);
+    assert.equal(foreign.headers.get('cache-control'), 'no-store');
     assert.equal((await get('/api/me', user.cookie)).body.theme, 'dark');
     assert.equal((await get('/api/me', user.cookie)).body.accent, 'blue', 'тема не меняет цвет');
 });

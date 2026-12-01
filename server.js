@@ -30,6 +30,11 @@ app.use((req, res, next) => {
 });
 
 app.use(express.static('public'));
+// Включая ответы от ограничителей, парсеров JSON и проверки Origin.
+app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+});
 // Журнал API: ошибки, медленные и оборванные запросы.
 app.use('/api', requestLog);
 app.use('/api', apiLimit());
@@ -39,12 +44,6 @@ app.use('/api/client-errors', clientErrorLimit, express.json({ limit: '2kb', inf
 // Браузер отправляет обычный JSON: сжатые тела не распаковываем до проверки входа.
 app.use(express.json({ inflate: false }));
 app.use('/api', checkOrigin);
-// Ответы API содержат персональные данные и состояние входа, поэтому кэшировать их нельзя.
-// Статику из express.static выше этот запрет не затрагивает.
-app.use('/api', (req, res, next) => {
-    res.set('Cache-Control', 'no-store');
-    next();
-});
 
 // Проверка соединения с БД отдаёт версию сервера, поэтому в продакшене отключена.
 if (process.env.NODE_ENV !== 'production') {

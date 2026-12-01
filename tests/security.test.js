@@ -54,7 +54,9 @@ test('Security: malformed and trailing compressed bytes are rejected without ter
 test('Security: original JSON size limits and malformed JSON rejection are preserved', async () => {
     assert.equal((await post('/api/auth/verify', JSON.stringify({ data: 'x'.repeat(105000) }))).status, 413);
     assert.equal((await post('/api/client-errors', JSON.stringify({ data: 'x'.repeat(2100) }))).status, 413);
-    assert.equal((await post('/api/auth/verify', '{')).status, 400);
+    const malformed = await post('/api/auth/verify', '{');
+    assert.equal(malformed.status, 400);
+    assert.equal(malformed.headers.get('cache-control'), 'no-store');
 });
 
 test('Security: nodemon still matches watched and ignored files with patched minimatch', () => {
