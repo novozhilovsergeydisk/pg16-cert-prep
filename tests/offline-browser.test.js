@@ -147,17 +147,23 @@ test('Only new questions works offline and the profile preference synchronizes',
     assert.equal((await query('SELECT only_new_questions FROM users WHERE id=$1', [f.uid])).rows[0].only_new_questions, false);
 });
 
-test('Mobile connection indicator detects request failure while the browser reports online', async t => {
+test('Connection indicator detects request failure on mobile and desktop while the browser reports online', async t => {
     const f = await fixture(t), {page} = await f.device();
     const status = page.locator('#connection-status');
-    await page.route('**/api/me', route => route.request().method() === 'HEAD' ? route.abort('internetdisconnected') : route.continue());
-    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
-    await status.waitFor({state:'visible'});
-    assert.equal(await page.evaluate(() => navigator.onLine), true);
-    assert.equal(await status.textContent(), 'Нет связи с сервером');
-    await page.unroute('**/api/me');
-    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
-    await status.waitFor({state:'hidden'});
+    await synced(page);
+    assert.match(await page.locator('#sync-status').textContent(), /^Синхронизировано: /);
+    for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.route('**/api/me', route => route.request().method() === 'HEAD' ? route.abort('internetdisconnected') : route.continue());
+        await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+        await status.waitFor({state:'visible'});
+        assert.equal(await page.evaluate(() => navigator.onLine), true);
+        assert.equal(await status.textContent(), 'Нет связи с сервером');
+        assert.equal(await status.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 215, 138)');
+        await page.unroute('**/api/me');
+        await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+        await status.waitFor({state:'hidden'});
+    }
 });
 test('PWA opens training online when IndexedDB does not respond and preserves the offline queue', async t => {
     const f = await fixture(t), {context, page} = await f.device();

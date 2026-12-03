@@ -212,7 +212,6 @@
     function watchConnection() {
         const status = $('connection-status');
         if (!status) return;
-        const mobile = matchMedia('(max-width: 600px), (display-mode: standalone) and (pointer: coarse)');
         let probe;
 
         function showOffline(offline) {
@@ -225,10 +224,10 @@
 
         async function check() {
             const offline = navigator.onLine === false;
-            if (!mobile.matches || document.hidden || offline) {
+            if (document.hidden || offline) {
                 probe?.abort();
                 probe = undefined;
-                if (!mobile.matches || offline) showOffline(mobile.matches && offline);
+                if (offline) showOffline(true);
                 return;
             }
             if (probe) return;
@@ -254,7 +253,6 @@
         window.addEventListener('online', check);
         window.addEventListener('pageshow', check);
         document.addEventListener('visibilitychange', check);
-        mobile.addEventListener('change', check);
         setInterval(check, 30000);
         check();
     }

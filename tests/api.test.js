@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const app = require('../server');
 const pool = require('../src/config/db');
 const { outbox } = require('../src/services/mailer');
-const { release } = require('../src/services/release');
+const { getRelease } = require('../src/services/release');
 
 const TEST_DOMAIN = '@example.test';
 let server;
@@ -634,6 +634,7 @@ function sidFrom(headers) {
 }
 
 test('Номер релиза и «Что нового» видны только после входа', async () => {
+    const release = await getRelease();
     assert.ok(release, 'в git-копии номер релиза должен определяться');
     assert.match(release.commit, /^[0-9a-f]{7,40}$/);
     assert.match(release.date, /^\d{2}\.\d{2}\.\d{4}$/);
@@ -708,6 +709,7 @@ test('Без входа API тренажёра и статистики недо�
 });
 
 test('Вход по ссылке: письмо, одноразовый токен, сеанс, выход', async () => {
+    const release = await getRelease();
     const email = 'test-' + crypto.randomBytes(6).toString('hex') + TEST_DOMAIN;
     const sent = outbox.length;
     const request = await post('/api/auth/request', { email: '  ' + email.toUpperCase() + ' ' }, null);
@@ -845,6 +847,7 @@ async function requestCode() {
 }
 
 test('Вход по коду из письма: код одноразовый и гасит ссылку', async () => {
+    const release = await getRelease();
     const { email, requestId, mail, code } = await requestCode();
 
     const ok = await post('/api/auth/verify-code', { email: email.toUpperCase(), request_id: requestId, code }, null);

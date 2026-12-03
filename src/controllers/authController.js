@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const pool = require('../config/db');
 const { noteError, logError } = require('../middleware/requestLog');
-const { release } = require('../services/release');
+const { getRelease } = require('../services/release');
 const { sendMail } = require('../services/mailer');
 const { COOKIE_NAME, newToken, hashToken, isToken, appUrl, readCookie } = require('../middleware/auth');
 const { TOO_OFTEN } = require('../middleware/rateLimit');
@@ -137,7 +137,7 @@ async function openSession(client, res, email) {
     );
     await client.query('COMMIT');
     res.cookie(COOKIE_NAME, sid, { ...cookieOptions(), maxAge: SESSION_DAYS * 24 * HOUR_MS });
-    res.json({ ...user.rows[0], release });
+    res.json({ ...user.rows[0], release: await getRelease() });
 }
 
 // Показывает, в какой аккаунт ведёт ссылка, не расходуя её: страница подтверждения пишет «Вход как …»,
@@ -258,9 +258,9 @@ async function logout(req, res) {
     }
 }
 
-function getMe(req, res) {
+async function getMe(req, res) {
     const { id, email, role, accent, theme, only_new_questions } = req.user;
-    res.json({ id, email, role, accent, theme, only_new_questions, release });
+    res.json({ id, email, role, accent, theme, only_new_questions, release: await getRelease() });
 }
 
 // Цвет кнопок и ссылок; тот же список проверяет ограничение users_accent_check (миграция 106).

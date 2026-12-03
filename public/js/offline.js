@@ -147,7 +147,7 @@
         if(syncMode==='manual')message=!account.ready?'Синхронизация вручную · материалы не загружены':
             'Синхронизация вручную · '+(n?'ожидают отправки: '+n:'изменений нет');
         else message=!account.ready?'Подготовка для работы без интернета…':!connected?'Нет связи с сервером · ожидают отправки: '+n:
-            n?'Сохранено на устройстве · ожидают отправки: '+n:'Доступно без интернета · Синхронизировано: '+(account.syncedAt?new Date(account.syncedAt).toLocaleTimeString():'—');
+            n?'Сохранено на устройстве · ожидают отправки: '+n:'Синхронизировано: '+(account.syncedAt?new Date(account.syncedAt).toLocaleTimeString():'—');
         if(account.ready&&!account.historyReady)message+=' · История загружена не полностью';
         paint();
     }
