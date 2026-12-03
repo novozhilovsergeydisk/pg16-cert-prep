@@ -752,6 +752,12 @@ pre code {
     color: var(--fg);
 }
 
+.material h3.material-example-heading {
+    border-inline-start: 3px solid var(--accent);
+    padding-inline-start: 12px;
+    color: var(--accent);
+}
+
 .material h4 {
     margin: 22px 0 8px;
     font-size: 1.05rem;

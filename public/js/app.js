@@ -1925,7 +1925,7 @@
 
     // Материал для изучения: Markdown с заголовками, абзацами, списками и блоками кода. Без innerHTML.
 
-    function renderMaterial(container, text) {
+    function renderMaterial(container, text, highlightExamples) {
         container.textContent = '';
         const lines = text.split('\n');
         let paragraph = [];
@@ -1964,6 +1964,9 @@
                 list = null;
                 const h = document.createElement('h' + (heading[1].length + 1));
                 h.textContent = heading[2];
+                if (highlightExamples && heading[1] === '##' && /^Пример \d+\./.test(heading[2])) {
+                    h.classList.add('material-example-heading');
+                }
                 container.appendChild(h);
                 return;
             }
@@ -1999,11 +2002,12 @@
     async function openDocument(url, failText) {
         showError('');
         const revision = viewRevision;
+        const highlightExamples = url === '/api/practice/16';
         let text;
         try {
             const saved = window.PGOffline?.document(url);
             if (saved !== undefined) {
-                renderMaterial($('material-body'), saved); show('material'); window.scrollTo(0, 0); return;
+                renderMaterial($('material-body'), saved, highlightExamples); show('material'); window.scrollTo(0, 0); return;
             }
             const started = Date.now();
             const { response, body, timedOut } = await timedFetch(url);
@@ -2023,7 +2027,7 @@
             return;
         }
         if (revision !== viewRevision) return;
-        renderMaterial($('material-body'), text);
+        renderMaterial($('material-body'), text, highlightExamples);
         show('material');
         window.scrollTo(0, 0);
     }
