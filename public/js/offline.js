@@ -396,7 +396,23 @@
             return {...c,question_count:qs.length,answered:new Set(a.map(x=>x.question_id)).size,
                 correct_percent:a.length?Math.round(a.filter(x=>check?x.is_right:x.correct).length*100/a.length):null,
                 mistakes:[...latest.values()].filter(x=>!(check?x.is_right:x.correct)).length};
-        });return {topics:build(rows,false),option_topics:build(checks,true)};
+        });
+        // Сводка повторяет серверную: только разделы экзамена, средний процент — по темам с ответами.
+        const summarize=(entries,check)=>{
+            let answers=0,correct=0,sections=0,percents=0;
+            for(const c of catalog.categories){
+                if(!(c.in_exam&&c.exam_allowed))continue;
+                const ids=new Set(catalog.questions.filter(q=>q.category_id===c.id).map(q=>q.id));
+                const a=entries.filter(x=>ids.has(x.question_id));
+                if(!a.length)continue;
+                const right=a.filter(x=>check?x.is_right:x.correct).length;
+                answers+=a.length;correct+=right;sections+=1;percents+=right*100/a.length;
+            }
+            return {answers,correct,correct_percent:answers?Math.round(correct*100/answers):null,
+                sections,sections_average:sections?Math.round(percents/sections):null};
+        };
+        return {topics:build(rows,false),option_topics:build(checks,true),
+            summary:summarize(rows,false),option_summary:summarize(checks,true)};
     }
     function latestAnswers(){const latest=new Map();logs().rows.forEach(a=>latest.set(a.question_id,a));return latest;}
     function profile(){

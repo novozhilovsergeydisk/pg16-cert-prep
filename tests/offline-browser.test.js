@@ -104,12 +104,19 @@ test('PWA cold launch offline, all learning modes, materials and recovery withou
         return {result,material:PGOffline.document('/api/practice/01'),stats:(await PGOffline.request('/api/stats')).value,history:(await PGOffline.request('/api/exam/history')).value};
     });assert.equal(summary.result.total,2);assert.ok(summary.material.length>100);assert.equal(summary.history.length,1);
     assert.ok(summary.stats.topics.some(c=>c.answered>0));
+    assert.ok(summary.stats.summary.answers>0);
+    assert.ok(summary.stats.summary.sections>0);
+    assert.equal(summary.stats.summary.correct_percent, Math.round(summary.stats.summary.correct*100/summary.stats.summary.answers));
+    assert.ok(summary.stats.option_summary.answers>0);
     await context.setOffline(false);
     await offlineStatus.waitFor({state:'hidden'});
     await synced(offline);
     const first=(await query('SELECT count(*)::int n FROM answer_log WHERE user_id=$1',[f.uid])).rows[0].n;
     assert.equal(first,3);assert.equal((await query('SELECT count(*)::int n FROM option_check_answers WHERE user_id=$1',[f.uid])).rows[0].n,1);
     await synced(offline);assert.equal((await query('SELECT count(*)::int n FROM answer_log WHERE user_id=$1',[f.uid])).rows[0].n,first);
+    await offline.locator('#nav-results').click();await offline.locator('#open-stats').click();
+    await offline.locator('#stats-content').waitFor({state:'visible'});
+    assert.match(await offline.locator('#stats-summary').textContent(),/Средний процент по темам.*\d+%/s);
 });
 test('Only new questions works offline and the profile preference synchronizes', async t => {
     const f = await fixture(t);
