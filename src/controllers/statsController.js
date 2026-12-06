@@ -32,8 +32,8 @@ async function topicStats(userId) {
     return result.rows;
 }
 
-// Сводка по всем темам сразу: доля верных по всем попыткам и средний процент
-// по темам с ответами (каждая тема весит одинаково).
+// Сводка по экзаменационным темам: доля верных по всем попыткам и средний процент
+// по темам с ответами (каждая тема весит одинаково). Темы собеседования не учитываются.
 function summaryQuery(perSectionCte) {
     return `WITH ${perSectionCte}
          SELECT coalesce(sum(total), 0)::int AS answers,
@@ -50,7 +50,8 @@ const TRAINING_SECTIONS = `per_section AS (
                     count(*) FILTER (WHERE l.correct) AS correct
              FROM answer_log l
              JOIN questions q ON q.id = l.question_id
-             WHERE l.user_id = $1
+             JOIN categories c ON c.id = q.category_id
+             WHERE l.user_id = $1 AND c.in_exam AND c.exam_allowed
              GROUP BY q.category_id
          )`;
 
@@ -65,6 +66,8 @@ const OPTION_SECTIONS = `per_question AS (
              SELECT q.category_id, sum(p.total) AS total, sum(p.correct) AS correct
              FROM per_question p
              JOIN questions q ON q.id = p.question_id
+             JOIN categories c ON c.id = q.category_id
+             WHERE c.in_exam AND c.exam_allowed
              GROUP BY q.category_id
          )`;
 

@@ -77,6 +77,22 @@ test('Separate modes count unique questions, all attempts and latest errors per 
     assert.deepEqual([updated.option_topics.find(x => x.id === f.category).correct_percent, updated.option_topics.find(x => x.id === f.category).mistakes], [40, 1]);
 });
 
+test('Summary counts only exam sections, while the table keeps interview topics', async t => {
+    const f = await fixture(t);
+    const extra = (await query('INSERT INTO categories(name,in_exam,exam_allowed) VALUES($1,false,false) RETURNING id',
+        ['Собеседование ' + crypto.randomUUID()])).rows[0].id;
+    t.after(() => query('DELETE FROM categories WHERE id=$1', [extra]));
+    const question = (await query(`INSERT INTO questions(category_id,question_text,options,correct_answer)
+        VALUES($1,'Вопрос собеседования','{"A":"Да","B":"Нет"}','A') RETURNING id`, [extra])).rows[0].id;
+    await query('INSERT INTO answer_log(user_id,question_id,correct) VALUES($1,$2,true)', [f.owner.id, question]);
+    const body = (await request('/api/stats', f.owner)).body;
+    assert.deepEqual(
+        [body.summary.answers, body.summary.correct, body.summary.sections, body.summary.correct_percent],
+        [3, 2, 1, 67]
+    );
+    assert.deepEqual([body.topics.find(x => x.id === extra).answered, body.topics.find(x => x.id === extra).correct_percent], [1, 100]);
+});
+
 test('Both statistics modes remain private and empty accuracy is null instead of zero', async t => {
     const f = await fixture(t);
     const other = (await request('/api/stats', f.other)).body;
