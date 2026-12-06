@@ -152,7 +152,7 @@ def _infer(payload, key, opener, telemetry):
         'stream': False,
         'provider': {'allow_fallbacks': False, 'max_price': {'prompt': 0, 'completion': 0}},
     }
-    result = request(opener, 'chat/completions', key, body, timeout=35, max_bytes=128000, telemetry=telemetry)
+    result = request(opener, 'chat/completions', key, body, timeout=59, max_bytes=128000, telemetry=telemetry)
     choices = result.get('choices', [])
     if not choices or result.get('model') != MODEL:
         raise GatewayError('AI_INVALID')
@@ -193,7 +193,7 @@ def infer(payload, key, opener, telemetry=None):
 
 def main():
     signal.signal(signal.SIGALRM, expired)
-    signal.alarm(45)  # Включает чтение stdin, DNS, соединения и чтение HTTP-тела.
+    signal.alarm(60)  # Включает чтение stdin, DNS, соединения и чтение HTTP-тела.
     telemetry = {'provider_call_started': False}
     try:
         with LOCK_PATH.open('a') as lock:

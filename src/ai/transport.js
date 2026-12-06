@@ -2,7 +2,7 @@ const { spawn } = require('node:child_process');
 const { metrics } = require('./history');
 
 const MAX_OUTPUT_BYTES = 32000;
-const DEADLINE_MS = 55000;
+const DEADLINE_MS = 70000;
 const ERROR_CODES = new Set(['AI_RATE_LIMIT', 'AI_TIMEOUT', 'AI_CREDENTIAL', 'AI_PRICING',
     'AI_UNAVAILABLE', 'AI_INVALID', 'AI_TRUNCATED', 'AI_BUSY']);
 

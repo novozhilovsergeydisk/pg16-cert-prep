@@ -56,7 +56,7 @@ class GatewayTests(unittest.TestCase):
         for header in ('Cookie', 'Forwarded', 'X-forwarded-for', 'X-real-ip', 'Http-referer'):
             self.assertFalse(request.has_header(header))
         self.assertLessEqual(catalog_timeout, 8)
-        self.assertLessEqual(timeout, 35)
+        self.assertEqual(timeout, 59)
 
     def test_price_change_or_missing_free_model_stops_before_inference(self):
         for catalog in ({'data': []}, {'data': [{'id': gateway.MODEL, 'pricing': {'prompt': '1', 'completion': '0'}}]}):

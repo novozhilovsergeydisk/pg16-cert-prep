@@ -201,7 +201,7 @@
                         pending.job_id = data.job_id;
                         pending.conversation_id = data.conversation_id;
                     }
-                    const deadline = Date.now() + 70000;
+                    const deadline = Date.now() + 85000;
                     let result;
                     while (current() && Date.now() < deadline) {
                         result = await api('/api/ai/jobs/' + pending.job_id);
