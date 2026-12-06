@@ -69,6 +69,8 @@ test('Separate modes count unique questions, all attempts and latest errors per 
     const checks = response.body.option_topics.find(x => x.id === f.category);
     assert.deepEqual([topic.question_count, topic.answered, topic.correct_percent, topic.mistakes], [3, 2, 67, 0]);
     assert.deepEqual([checks.question_count, checks.answered, checks.correct_percent, checks.mistakes], [3, 2, 25, 2]);
+    assert.deepEqual(response.body.summary, { answers: 3, correct: 2, correct_percent: 67, sections: 1, sections_average: 67 });
+    assert.deepEqual(response.body.option_summary, { answers: 4, correct: 1, correct_percent: 25, sections: 1, sections_average: 25 });
     await f.check(f.ids[0], 'B', true);
     const updated = (await request('/api/stats', f.owner)).body;
     assert.deepEqual(updated.topics.find(x => x.id === f.category), topic);
@@ -81,6 +83,8 @@ test('Both statistics modes remain private and empty accuracy is null instead of
     const training = other.topics.find(x => x.id === f.category), checks = other.option_topics.find(x => x.id === f.category);
     assert.deepEqual([training.answered, training.correct_percent, training.mistakes], [0, null, 0]);
     assert.deepEqual([checks.answered, checks.correct_percent, checks.mistakes], [1, 100, 0]);
+    assert.deepEqual([other.summary.answers, other.summary.correct_percent, other.summary.sections], [0, null, 0]);
+    assert.deepEqual([other.option_summary.answers, other.option_summary.correct_percent, other.option_summary.sections], [1, 100, 1]);
     assert.equal((await request('/api/stats')).status, 401);
 });
 
@@ -127,6 +131,8 @@ for (const width of [320, 390, 601, 768, 960, 1280]) for (const theme of ['light
     await p.locator('#nav-results').click(); await p.locator('#open-stats').click();
     await p.locator('#stats-content').waitFor({ state: 'visible' });
     assert.match(await p.locator('#stats-note').textContent(), /включая экзамены/);
+    assert.match(await p.locator('#stats-summary').textContent(), /Верных ответов/);
+    assert.match(await p.locator('#stats-summary').textContent(), /Средний процент по темам.*67%/s);
     assert.match(await p.locator('#stats-topics').textContent(), /2 из 3.*67%/s);
     assert.equal(await p.locator('#stats-topics progress').getAttribute('value'), '2');
     assert.equal(await p.locator('#stats-topics').evaluate(n => n.scrollWidth <= n.clientWidth + 1), true);

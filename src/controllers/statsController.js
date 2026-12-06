@@ -32,6 +32,52 @@ async function topicStats(userId) {
     return result.rows;
 }
 
+// Сводка по всем темам сразу: доля верных по всем попыткам и средний процент
+// по темам с ответами (каждая тема весит одинаково).
+function summaryQuery(perSectionCte) {
+    return `WITH ${perSectionCte}
+         SELECT coalesce(sum(total), 0)::int AS answers,
+                coalesce(sum(correct), 0)::int AS correct,
+                CASE WHEN sum(total) > 0 THEN round(100.0 * sum(correct) / sum(total))::int END AS correct_percent,
+                count(*)::int AS sections,
+                CASE WHEN count(*) > 0 THEN round(avg(100.0 * correct / total))::int END AS sections_average
+         FROM per_section`;
+}
+
+const TRAINING_SECTIONS = `per_section AS (
+             SELECT q.category_id,
+                    count(*) AS total,
+                    count(*) FILTER (WHERE l.correct) AS correct
+             FROM answer_log l
+             JOIN questions q ON q.id = l.question_id
+             WHERE l.user_id = $1
+             GROUP BY q.category_id
+         )`;
+
+const OPTION_SECTIONS = `per_question AS (
+             SELECT question_id,
+                    count(*) AS total,
+                    count(*) FILTER (WHERE is_right) AS correct
+             FROM option_check_answers
+             WHERE user_id = $1
+             GROUP BY question_id
+         ), per_section AS (
+             SELECT q.category_id, sum(p.total) AS total, sum(p.correct) AS correct
+             FROM per_question p
+             JOIN questions q ON q.id = p.question_id
+             GROUP BY q.category_id
+         )`;
+
+async function trainingSummary(userId) {
+    const result = await pool.query(summaryQuery(TRAINING_SECTIONS), [userId]);
+    return result.rows[0];
+}
+
+async function optionSummary(userId) {
+    const result = await pool.query(summaryQuery(OPTION_SECTIONS), [userId]);
+    return result.rows[0];
+}
+
 async function examHistory(userId) {
     const result = await pool.query(
         `SELECT id, finished_at, total, correct, percent, passed, duration_seconds, snapshot IS NOT NULL AS has_review
@@ -71,8 +117,13 @@ async function optionTopicStats(userId) {
 
 async function getMyStats(req, res) {
     try {
-        const [topics, option_topics] = await Promise.all([topicStats(req.user.id), optionTopicStats(req.user.id)]);
-        res.json({ topics, option_topics });
+        const [topics, option_topics, summary, option_summary] = await Promise.all([
+            topicStats(req.user.id),
+            optionTopicStats(req.user.id),
+            trainingSummary(req.user.id),
+            optionSummary(req.user.id),
+        ]);
+        res.json({ topics, option_topics, summary, option_summary });
     } catch (err) {
         noteError(res, err);
         res.status(500).json({ error: 'Не удалось загрузить статистику. Попробуйте ещё раз.' });

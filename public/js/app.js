@@ -2078,15 +2078,22 @@
         $('stats-correct-heading').textContent = checks ? 'Верных оценок' : 'Верных ответов';
         $('stats-errors-heading').textContent = checks ? 'Вариантов с ошибкой' : 'Вопросов с ошибкой';
         $('stats-note').textContent = checks
-            ? 'Охват — вопросы, в которых вы оценили хотя бы один вариант. Это не проверка всех вариантов вопроса. Доля верных оценок учитывает все попытки; ошибки — последнюю оценку каждого варианта.'
-            : 'Охват — вопросы, на которые вы ответили хотя бы раз. Доля верных ответов учитывает все попытки, включая экзамены; ошибки — последний ответ на каждый вопрос.';
+            ? 'Охват — вопросы, в которых вы оценили хотя бы один вариант. Это не проверка всех вариантов вопроса. Доля верных оценок учитывает все попытки; ошибки — последнюю оценку каждого варианта. Средний процент по темам считает каждую тему с ответами с одинаковым весом.'
+            : 'Охват — вопросы, на которые вы ответили хотя бы раз. Доля верных ответов учитывает все попытки, включая экзамены; ошибки — последний ответ на каждый вопрос. Средний процент по темам считает каждую тему с ответами с одинаковым весом.';
         const total = topics.reduce((n, t) => n + t.question_count, 0);
         const answered = topics.reduce((n, t) => n + t.answered, 0);
         const mistakes = topics.reduce((n, t) => n + t.mistakes, 0);
         const coverage = !total ? '—' : answered > 0 && answered * 100 < total ? '<1%' : Math.round(answered * 100 / total) + '%';
+        const summary = (checks ? statsData.option_summary : statsData.summary) || {};
+        const summaryAnswers = summary.answers || 0;
+        const summaryCorrect = summary.correct || 0;
         $('stats-summary').textContent = '';
         for (const [label, value, detail] of [
             ['Охват вопросов', coverage, answered + ' из ' + total],
+            [checks ? 'Верных оценок' : 'Верных ответов', percentText(summary.correct_percent),
+                summaryAnswers > 0 ? summaryCorrect + ' из ' + summaryAnswers + ' попыток' : 'пока нет ответов'],
+            ['Средний процент по темам', percentText(summary.sections_average),
+                summary.sections ? 'по ' + summary.sections + ' темам с ответами' : 'пока нет ответов'],
             ['Тем с ответами', topics.filter(t => t.answered > 0).length, 'из ' + topics.length],
             [checks ? 'Вариантов с ошибкой' : 'Вопросов с ошибкой', mistakes, 'по последним ответам'],
         ]) {
