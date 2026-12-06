@@ -388,6 +388,21 @@
         const sort=(a,b)=>Date.parse(a.answered_at)-Date.parse(b.answered_at)||String(a.id).localeCompare(String(b.id));rows.sort(sort);checks.sort(sort);
         return {rows,checks};
     }
+    function passSummary(){
+        const sections=new Map();
+        for(const s of attempts()){
+            if(s.kind!=='training'||!s.questions.length)continue;
+            const c=catalog.categories.find(x=>x.id===s.category_id);
+            if(!c||!(c.in_exam&&c.exam_allowed))continue;
+            // Попытка завершена, только если отвечены все вопросы набора.
+            if(!s.questions.every(q=>s.answers[q.id]))continue;
+            const correct=s.questions.filter(q=>s.answers[q.id].value===q.correct_answer).length;
+            const list=sections.get(c.id) || [];list.push(correct*100/s.questions.length);sections.set(c.id,list);
+        }
+        let passes=0,sum=0;
+        for(const list of sections.values()){passes+=list.length;sum+=list.reduce((a,b)=>a+b,0)/list.length;}
+        return {passes,sections:sections.size,percent:sections.size?Math.round(sum/sections.size):null};
+    }
     function stats(){
         const {rows,checks}=logs();
         const build=(entries,check)=>catalog.categories.map(c=>{
@@ -412,7 +427,7 @@
                 sections,sections_average:sections?Math.round(percents/sections):null};
         };
         return {topics:build(rows,false),option_topics:build(checks,true),
-            summary:summarize(rows,false),option_summary:summarize(checks,true)};
+            summary:summarize(rows,false),option_summary:summarize(checks,true),pass_summary:passSummary()};
     }
     function latestAnswers(){const latest=new Map();logs().rows.forEach(a=>latest.set(a.question_id,a));return latest;}
     function profile(){

@@ -118,6 +118,28 @@ test('PWA cold launch offline, all learning modes, materials and recovery withou
     await offline.locator('#stats-content').waitFor({state:'visible'});
     assert.match(await offline.locator('#stats-summary').textContent(),/Средний процент по темам.*\d+%/s);
 });
+test('Offline statistics average only completed training passes', async t => {
+    const f = await fixture(t), { page } = await f.device();
+    const batch = await create(page, 'training');
+    const pass = await page.evaluate(async batch => {
+        let correct = 0;
+        for (const q of batch.questions) {
+            const result = (await PGOffline.request('/api/answers', { method: 'POST', body: JSON.stringify({
+                training_batch_id: batch.id, question_id: q.id, answer: Object.keys(q.options)[0]
+            }) })).value;
+            if (result.correct) correct += 1;
+        }
+        return { correct, total: batch.questions.length, summary: (await PGOffline.request('/api/stats')).value.pass_summary };
+    }, batch);
+    assert.equal(pass.summary.passes, 1);
+    assert.equal(pass.summary.sections, 1);
+    assert.equal(pass.summary.percent, Math.round(pass.correct * 100 / pass.total));
+    // Брошенная попытка не участвует в среднем проценте.
+    const partial = await create(page, 'training');
+    await answer(page, partial);
+    const after = await page.evaluate(async () => (await PGOffline.request('/api/stats')).value.pass_summary);
+    assert.deepEqual([after.passes, after.sections, after.percent], [1, 1, pass.summary.percent]);
+});
 test('Only new questions works offline and the profile preference synchronizes', async t => {
     const f = await fixture(t);
     const { context, page } = await f.device();

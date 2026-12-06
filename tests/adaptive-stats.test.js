@@ -93,6 +93,42 @@ test('Summary counts only exam sections, while the table keeps interview topics'
     assert.deepEqual([body.topics.find(x => x.id === extra).answered, body.topics.find(x => x.id === extra).correct_percent], [1, 100]);
 });
 
+test('Pass summary averages completed passes per exam section and skips unfinished ones', async t => {
+    const f = await fixture(t, false);
+    async function pass(category, questions, answers) {
+        const batch = (await query(`INSERT INTO training_batches(user_id,category_id,category_name,mode,questions)
+            VALUES($1,$2,$3,'category',$4) RETURNING id`,
+            [f.owner.id, category, 'Раздел', JSON.stringify(questions)])).rows[0].id;
+        for (const [question, correct] of answers) {
+            await query('INSERT INTO answer_log(user_id,question_id,correct,training_batch_id) VALUES($1,$2,$3,$4)',
+                [f.owner.id, question, correct, batch]);
+        }
+        return batch;
+    }
+    const [a, b, c] = f.ids;
+    await pass(f.category, [a, b], [[a, true], [b, false]]);
+    await pass(f.category, [a, b, c], [[a, true], [b, false], [c, false]]);
+    await pass(f.category, [a, b, c], [[a, true]]);
+    const exam = (await query("INSERT INTO categories(name,in_exam,exam_allowed) VALUES($1,true,true) RETURNING id",
+        ['Экзаменационный раздел ' + crypto.randomUUID()])).rows[0].id;
+    t.after(() => query('DELETE FROM categories WHERE id=$1', [exam]));
+    for (let i = 0; i < 2; i++) {
+        await query(`INSERT INTO questions(category_id,question_text,options,correct_answer)
+            VALUES($1,'Вопрос раздела','{"A":"Да","B":"Нет"}','A')`, [exam]);
+    }
+    const examQuestions = (await query('SELECT id FROM questions WHERE category_id=$1 ORDER BY id', [exam])).rows.map(r => r.id);
+    await pass(exam, examQuestions, [[examQuestions[0], true], [examQuestions[1], true]]);
+    await pass(exam, examQuestions, [[examQuestions[0], true]]);
+    const interview = (await query("INSERT INTO categories(name,in_exam,exam_allowed) VALUES($1,false,false) RETURNING id",
+        ['Собеседование ' + crypto.randomUUID()])).rows[0].id;
+    t.after(() => query('DELETE FROM categories WHERE id=$1', [interview]));
+    const talk = (await query(`INSERT INTO questions(category_id,question_text,options,correct_answer)
+        VALUES($1,'Вопрос собеседования','{"A":"Да","B":"Нет"}','A') RETURNING id`, [interview])).rows[0].id;
+    await pass(interview, [talk], [[talk, true]]);
+    const body = (await request('/api/stats', f.owner)).body;
+    assert.deepEqual(body.pass_summary, { passes: 3, sections: 2, percent: 71 });
+});
+
 test('Both statistics modes remain private and empty accuracy is null instead of zero', async t => {
     const f = await fixture(t);
     const other = (await request('/api/stats', f.other)).body;
@@ -149,11 +185,13 @@ for (const width of [320, 390, 601, 768, 960, 1280]) for (const theme of ['light
     assert.match(await p.locator('#stats-note').textContent(), /включая экзамены/);
     assert.match(await p.locator('#stats-summary').textContent(), /Верных ответов/);
     assert.match(await p.locator('#stats-summary').textContent(), /Средний процент по темам.*67%/s);
+    assert.match(await p.locator('#stats-summary').textContent(), /Средний процент по попыткам/);
     assert.match(await p.locator('#stats-topics').textContent(), /2 из 3.*67%/s);
     assert.equal(await p.locator('#stats-topics progress').getAttribute('value'), '2');
     assert.equal(await p.locator('#stats-topics').evaluate(n => n.scrollWidth <= n.clientWidth + 1), true);
     await p.locator('#stats-checks').focus(); await p.keyboard.press('Enter');
     assert.equal(await p.locator('#stats-checks').getAttribute('aria-pressed'), 'true');
+    assert.doesNotMatch(await p.locator('#stats-summary').textContent(), /Средний процент по попыткам/);
     assert.match(await p.locator('#stats-note').textContent(), /не проверка всех вариантов/);
     assert.match(await p.locator('#stats-topics').textContent(), /2 из 3.*25%/s);
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);

@@ -55,6 +55,29 @@ const TRAINING_SECTIONS = `per_section AS (
              GROUP BY q.category_id
          )`;
 
+// Средний процент по попыткам: попытка засчитывается, только если отвечены все
+// вопросы набора. Сначала усредняем попытки внутри раздела, затем — по разделам,
+// где есть завершённые попытки. Незавершённые попытки не искажают картину.
+const COMPLETED_PASSES = `passes AS (
+             SELECT b.id, b.category_id,
+                    jsonb_array_length(b.questions) AS total,
+                    count(l.id) AS answered,
+                    count(*) FILTER (WHERE l.correct) AS correct
+             FROM training_batches b
+             JOIN categories c ON c.id = b.category_id
+             LEFT JOIN answer_log l ON l.training_batch_id = b.id AND l.user_id = $1
+             WHERE b.user_id = $1 AND c.in_exam AND c.exam_allowed
+             GROUP BY b.id
+         ), completed AS (
+             SELECT category_id, 100.0 * correct / total AS percent
+             FROM passes
+             WHERE total > 0 AND answered = total
+         ), per_section AS (
+             SELECT category_id, avg(percent) AS section_percent, count(*) AS passes
+             FROM completed
+             GROUP BY category_id
+         )`;
+
 const OPTION_SECTIONS = `per_question AS (
              SELECT question_id,
                     count(*) AS total,
@@ -73,6 +96,18 @@ const OPTION_SECTIONS = `per_question AS (
 
 async function trainingSummary(userId) {
     const result = await pool.query(summaryQuery(TRAINING_SECTIONS), [userId]);
+    return result.rows[0];
+}
+
+async function trainingPassSummary(userId) {
+    const result = await pool.query(
+        `WITH ${COMPLETED_PASSES}
+         SELECT coalesce(sum(passes), 0)::int AS passes,
+                count(*)::int AS sections,
+                CASE WHEN count(*) > 0 THEN round(avg(section_percent))::int END AS percent
+         FROM per_section`,
+        [userId]
+    );
     return result.rows[0];
 }
 
@@ -120,13 +155,14 @@ async function optionTopicStats(userId) {
 
 async function getMyStats(req, res) {
     try {
-        const [topics, option_topics, summary, option_summary] = await Promise.all([
+        const [topics, option_topics, summary, option_summary, pass_summary] = await Promise.all([
             topicStats(req.user.id),
             optionTopicStats(req.user.id),
             trainingSummary(req.user.id),
             optionSummary(req.user.id),
+            trainingPassSummary(req.user.id),
         ]);
-        res.json({ topics, option_topics, summary, option_summary });
+        res.json({ topics, option_topics, summary, option_summary, pass_summary });
     } catch (err) {
         noteError(res, err);
         res.status(500).json({ error: 'Не удалось загрузить статистику. Попробуйте ещё раз.' });

@@ -2079,7 +2079,7 @@
         $('stats-errors-heading').textContent = checks ? 'Вариантов с ошибкой' : 'Вопросов с ошибкой';
         $('stats-note').textContent = checks
             ? 'Охват — вопросы, в которых вы оценили хотя бы один вариант. Это не проверка всех вариантов вопроса. Доля верных оценок учитывает все попытки; ошибки — последнюю оценку каждого варианта. Сводка считается только по разделам экзамена; средний процент по темам даёт каждой теме с ответами одинаковый вес.'
-            : 'Охват — вопросы, на которые вы ответили хотя бы раз. Доля верных ответов учитывает все попытки, включая экзамены; ошибки — последний ответ на каждый вопрос. Сводка считается только по разделам экзамена; средний процент по темам даёт каждой теме с ответами одинаковый вес.';
+            : 'Охват — вопросы, на которые вы ответили хотя бы раз. Доля верных ответов учитывает все попытки, включая экзамены; ошибки — последний ответ на каждый вопрос. Сводка считается только по разделам экзамена; средний процент по темам даёт каждой теме с ответами одинаковый вес. Средний процент по попыткам учитывает только завершённые попытки, где отвечены все вопросы набора; экзамены в него не входят — они учтены в доле верных ответов.';
         const total = topics.reduce((n, t) => n + t.question_count, 0);
         const answered = topics.reduce((n, t) => n + t.answered, 0);
         const mistakes = topics.reduce((n, t) => n + t.mistakes, 0);
@@ -2087,16 +2087,20 @@
         const summary = (checks ? statsData.option_summary : statsData.summary) || {};
         const summaryAnswers = summary.answers || 0;
         const summaryCorrect = summary.correct || 0;
-        $('stats-summary').textContent = '';
-        for (const [label, value, detail] of [
+        const passes = statsData.pass_summary || {};
+        const cards = [
             ['Охват вопросов', coverage, answered + ' из ' + total],
             [checks ? 'Верных оценок' : 'Верных ответов', percentText(summary.correct_percent),
-                summaryAnswers > 0 ? summaryCorrect + ' из ' + summaryAnswers + ' попыток' : 'пока нет ответов'],
+                summaryAnswers > 0 ? summaryCorrect + ' из ' + summaryAnswers + ' ответов' : 'пока нет ответов'],
             ['Средний процент по темам', percentText(summary.sections_average),
-                summary.sections ? 'по ' + summary.sections + ' разделам экзамена' : 'пока нет ответов'],
+                summary.sections ? 'по ' + summary.sections + ' ' + plural(summary.sections, 'разделу', 'разделам', 'разделам') + ' экзамена' : 'пока нет ответов'],
             ['Тем с ответами', topics.filter(t => t.answered > 0).length, 'из ' + topics.length],
             [checks ? 'Вариантов с ошибкой' : 'Вопросов с ошибкой', mistakes, 'по последним ответам'],
-        ]) {
+        ];
+        if (!checks) cards.splice(3, 0, ['Средний процент по попыткам', percentText(passes.percent),
+            passes.passes ? passes.passes + ' ' + plural(passes.passes, 'попытка', 'попытки', 'попыток') + ' в ' + passes.sections + ' ' + plural(passes.sections, 'разделе', 'разделах', 'разделах') : 'пока нет завершённых попыток']);
+        $('stats-summary').textContent = '';
+        for (const [label, value, detail] of cards) {
             const card = document.createElement('div'); card.className = 'metric-card';
             const title = document.createElement('span'); title.className = 'metric-label'; title.textContent = label;
             const number = document.createElement('strong'); number.className = 'metric-value'; number.textContent = value;
