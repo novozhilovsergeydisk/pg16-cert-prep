@@ -39,3 +39,29 @@ for (const topic of REWRITTEN_TOPICS) {
         for (const item of await topicItems(topic)) assert.ok(!absoluteOnlyInWrong(item), item.q.slice(0, 60));
     });
 }
+
+test('Темы 01–08: вопросы с несколькими ответами явно просят выбрать все подходящие варианты', async () => {
+    const ids = [2223, 2225, 2203, 272, 2204, 284, 2103, 715, 2326, 59, 2928, 731, 302, 739, 306, 2827, 307];
+    const { rows } = await pool.query(
+        'SELECT id, question_text, correct_answer FROM questions WHERE id = ANY($1::int[]) ORDER BY id',
+        [ids]
+    );
+    assert.equal(rows.length, ids.length);
+    for (const row of rows) {
+        assert.ok(row.correct_answer.length > 1, `Вопрос ${row.id} должен иметь несколько верных вариантов`);
+        assert.match(row.question_text, /Выберите все/, `Вопрос ${row.id} должен явно описывать множественный выбор`);
+    }
+});
+
+test('Темы 09–20: вопросы с несколькими ответами явно просят выбрать все подходящие варианты', async () => {
+    const ids = [864, 318, 319, 343, 344, 348, 350, 1670, 1597, 1600, 1588, 1854, 1858, 1856, 1980];
+    const { rows } = await pool.query(
+        'SELECT id, question_text, correct_answer FROM questions WHERE id = ANY($1::int[]) ORDER BY id',
+        [ids]
+    );
+    assert.equal(rows.length, ids.length);
+    for (const row of rows) {
+        assert.ok(row.correct_answer.length > 1, `Вопрос ${row.id} должен иметь несколько верных вариантов`);
+        assert.match(row.question_text, /Выберите все/, `Вопрос ${row.id} должен явно описывать множественный выбор`);
+    }
+});

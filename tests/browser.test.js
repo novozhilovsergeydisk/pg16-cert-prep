@@ -329,6 +329,10 @@ test('Подходит или нет: порция из 16 карточек, о�
     for (let i = 1; i <= 16; i += 1) {
         assert.equal(await page.locator('#check-progress').textContent(), 'Карточка ' + i + ' из 16');
         assert.equal(await page.locator('#check-result').isVisible(), false);
+        if (await page.locator('#check-hint').isVisible()) {
+            assert.equal(await page.locator('#check-hint').textContent(),
+                'У вопроса может быть несколько правильных ответов: оцените только показанный вариант.');
+        }
         // «Подходит» на каждой карточке верно ровно на тех, где показан верный вариант.
         await page.locator('#check-yes').click();
         await page.locator('#check-result').waitFor({ state: 'visible' });
