@@ -9,7 +9,7 @@ process.env.NODE_ENV = 'test';
 process.env.DOTENV_CONFIG_QUIET = 'true';
 const app = require('../server');
 const pool = require('../src/config/db');
-let server, base, browser;
+let server, base, browser, nextClientIp = 0;
 const screenshotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg16-exam-review-'));
 async function query(sql, args) {
     try { return await pool.query(sql, args); }
@@ -31,7 +31,7 @@ async function user() {
     const id = (await query("INSERT INTO users(email,role) VALUES($1,'user') RETURNING id", ['review-' + crypto.randomUUID() + '@example.test'])).rows[0].id;
     const token = crypto.randomBytes(32).toString('base64url');
     await query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')", [crypto.createHash('sha256').update(token).digest(), id]);
-    return { id, token };
+    return { id, token, ip: '198.51.100.' + (++nextClientIp) };
 }
 async function fixture(t) {
     const owner = await user(), other = await user();
@@ -48,7 +48,10 @@ async function fixture(t) {
 }
 async function request(path, u, body) {
     const response = await fetch(base + path, { method: body ? 'POST' : 'GET',
-        headers: { ...(u ? { Cookie: 'sid=' + u.token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: {
+            ...(u ? { Cookie: 'sid=' + u.token, 'X-Forwarded-For': u.ip } : {}),
+            ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
         body: body ? JSON.stringify(body) : undefined });
     return { status: response.status, body: await response.json() };
 }
@@ -126,7 +129,7 @@ test('An answer-log failure rolls back history; retry can commit the same submis
 for (const width of [320, 390, 1280]) test('History opens an immutable review after reload at ' + width + 'px', async t => {
     const f = await fixture(t), completed = await finish(f);
     await query('INSERT INTO exam_history(user_id,total,correct,percent,passed) VALUES($1,1,0,0,false)', [f.owner.id]);
-    const context = await browser.newContext({ viewport: { width, height: 844 } });
+    const context = await browser.newContext({ viewport: { width, height: 844 }, extraHTTPHeaders: { 'X-Forwarded-For': f.owner.ip } });
     t.after(() => context.close());
     await context.addCookies([{ name: 'sid', value: f.owner.token, url: base, httpOnly: true, sameSite: 'Lax' }]);
     const page = await context.newPage(); page.setDefaultTimeout(7000);
@@ -153,7 +156,7 @@ for (const width of [320, 390, 1280]) test('History opens an immutable review af
 
 test('A lost completion response followed by reload and retry preserves order and avoids duplicates', async t => {
     const f = await fixture(t);
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'X-Forwarded-For': f.owner.ip } });
     t.after(() => context.close());
     await context.addCookies([{ name: 'sid', value: f.owner.token, url: base, httpOnly: true, sameSite: 'Lax' }]);
     const page = await context.newPage(); page.setDefaultTimeout(7000);
@@ -185,7 +188,7 @@ test('A lost completion response followed by reload and retry preserves order an
 
 test('Review failure allows retry and a delayed review cannot replace another section', async t => {
     const f = await fixture(t); await finish(f);
-    const context = await browser.newContext(); t.after(() => context.close());
+    const context = await browser.newContext({ extraHTTPHeaders: { 'X-Forwarded-For': f.owner.ip } }); t.after(() => context.close());
     await context.addCookies([{ name: 'sid', value: f.owner.token, url: base, httpOnly: true, sameSite: 'Lax' }]);
     const page = await context.newPage(); page.setDefaultTimeout(7000);
     // Тест проверяет сетевые ошибки разбора: локальная очередь PWA отключена, запросы идут в сеть.

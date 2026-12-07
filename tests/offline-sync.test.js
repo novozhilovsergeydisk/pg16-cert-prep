@@ -3,12 +3,25 @@ const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 process.env.NODE_ENV='test';process.env.DOTENV_CONFIG_QUIET='true';
 const app=require('../server'),pool=require('../src/config/db');
+const {catalog}=require('../src/routes/sync');
 const core=require('../public/js/offline-core');
 const fetch=require('./paced-fetch')();
 let server,base,ip=100;
 async function query(sql,args){try{return await pool.query(sql,args);}catch(e){throw Object.assign(new Error('Offline fixture database query failed'),{code:e.code});}}
 before(async()=>{server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));base='http://127.0.0.1:'+server.address().port;});
 after(async()=>{await new Promise(r=>server.close(r));await pool.end();});
+test('Concurrent catalogue generation stores one immutable snapshot without serialization failures',async t=>{
+    const name='Concurrent offline catalog '+crypto.randomUUID();
+    const category=(await query('INSERT INTO categories(name,in_exam,exam_allowed) VALUES($1,false,false) RETURNING id',[name])).rows[0].id;
+    t.after(async()=>{
+        await query("DELETE FROM offline_catalogs WHERE payload->'categories' @> $1::jsonb",[JSON.stringify([{id:category}])]);
+        await query('DELETE FROM categories WHERE id=$1',[category]);
+    });
+    const results=await Promise.all([catalog(),catalog()]);
+    assert.equal(results[0].version,results[1].version);
+    assert.deepEqual(results[0].payload,results[1].payload);
+    assert.equal((await query('SELECT count(*)::int AS n FROM offline_catalogs WHERE version=$1',[results[0].version])).rows[0].n,1);
+});
 async function fixture(t){
     const user=(await query('INSERT INTO users(email) VALUES($1) RETURNING id',['offline-'+crypto.randomUUID()+'@example.test'])).rows[0].id;
     const token=crypto.randomBytes(32).toString('base64url');

@@ -6,7 +6,7 @@ process.env.NODE_ENV = 'test';
 process.env.DOTENV_CONFIG_QUIET = 'true';
 const app = require('../server');
 const pool = require('../src/config/db');
-let browser, server, base;
+let browser, server, base, nextClientIp = 0;
 async function query(sql, args) {
     try { return await pool.query(sql, args); }
     catch { throw new Error('Navigation fixture query failed'); }
@@ -23,7 +23,10 @@ async function fixture(t, owner = true, hash = '', setup = async () => {}) {
     const token = crypto.randomBytes(32).toString('base64url');
     await query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')", [crypto.createHash('sha256').update(token).digest(), id]);
     process.env.AI_ENABLED = '1'; process.env.AI_OWNER_USER_ID = String(owner ? id : 0);
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        extraHTTPHeaders: { 'X-Forwarded-For': '198.51.100.' + (++nextClientIp) },
+    });
     await context.addCookies([{ name: 'sid', value: token, url: base, httpOnly: true, sameSite: 'Lax' }]);
     const page = await context.newPage(); const errors = [];
     page.on('pageerror', () => errors.push(true)); page.setDefaultTimeout(7000);

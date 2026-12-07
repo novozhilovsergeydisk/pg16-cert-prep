@@ -8,7 +8,7 @@ process.env.DOTENV_CONFIG_QUIET = 'true';
 const app = require('../server');
 const pool = require('../src/config/db');
 
-let browser, server, base;
+let browser, server, base, nextClientIp = 0;
 let questions;
 
 // Не включаем реквизиты подключения в диагностический вывод тестов.
@@ -47,7 +47,11 @@ async function pageFor(t, width = 390) {
     const sid = crypto.randomBytes(32).toString('base64url');
     await query("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES($1,$2,now()+interval '1 hour')",
         [crypto.createHash('sha256').update(sid).digest(), userId]);
-    const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme: 'light' });
+    const context = await browser.newContext({
+        viewport: { width, height: 844 },
+        colorScheme: 'light',
+        extraHTTPHeaders: { 'X-Forwarded-For': '198.51.100.' + (++nextClientIp) },
+    });
     const errors = [];
     t.after(async () => { await context.close(); assert.equal(errors.length, 0, 'Ошибки JavaScript на странице'); });
     await context.addCookies([{ name: 'sid', value: sid, url: base, httpOnly: true, sameSite: 'Lax' }]);
@@ -55,11 +59,21 @@ async function pageFor(t, width = 390) {
     page.setDefaultTimeout(7000);
     page.on('pageerror', () => errors.push(true));
     page.on('dialog', (dialog) => dialog.accept());
+    const apiFailures = [];
+    page.on('response', (response) => {
+        const url = new URL(response.url());
+        if (url.pathname.startsWith('/api/') && response.status() >= 400) {
+            apiFailures.push(response.request().method() + ' ' + url.pathname + ' ' + response.status());
+        }
+    });
     await page.clock.install();
     await page.clock.pauseAt(new Date(Date.now() + 1000));
     await page.route('**/js/offline.js', (route) => route.abort());
     await page.goto(base);
-    await page.locator('#categories .card').first().waitFor();
+    try { await page.locator('#categories .card').first().waitFor(); }
+    catch (err) {
+        throw new Error(err.message + '; API failures: ' + (apiFailures.join(', ') || 'none'));
+    }
     return { page, userId };
 }
 
@@ -225,7 +239,7 @@ for (const [name, fail, kind] of [
     });
 }
 
-test('Тренировка: сервер молчит 15 с — страница прекращает ждать, сообщает и шлёт отчёт', { retry: 1 }, async (t) => {
+test('Тренировка: сервер молчит 15 с — страница прекращает ждать, сообщает и шлёт отчёт', async (t) => {
     const { page } = await pageFor(t);
     const q = await training(page);
     const reports = [];
@@ -464,7 +478,7 @@ async function savedExam(page) {
     });
 }
 
-test('Экзамен: после отказа до срока таймер продолжает идти и автоматически завершает экзамен', { retry: 1 }, async (t) => {
+test('Экзамен: после отказа до срока таймер продолжает идти и автоматически завершает экзамен', async (t) => {
     const { page } = await pageFor(t);
     await startExam(page);
     const original = await savedExam(page);
@@ -535,7 +549,7 @@ test('Экзамен: срок истекает во время отправки
     assert.equal(await page.locator('#exam-finish').isEnabled(), true);
 });
 
-test('Экзамен: просроченная сохранённая попытка после отказа открывается для повторного завершения', { retry: 1 }, async (t) => {
+test('Экзамен: просроченная сохранённая попытка после отказа открывается для повторного завершения', async (t) => {
     const { page } = await pageFor(t);
     await startExam(page);
     await page.evaluate(() => {
@@ -553,7 +567,7 @@ test('Экзамен: просроченная сохранённая попыт
     await page.locator('#exam-result-view').waitFor({ state: 'visible' });
 });
 
-test('Экзамен: сохранение и продолжение сохраняют позицию и выбранный ответ', { retry: 1 }, async (t) => {
+test('Экзамен: сохранение и продолжение сохраняют позицию и выбранный ответ', async (t) => {
     const { page } = await pageFor(t);
     await startExam(page);
     await page.locator('#exam-options .option').first().click();
@@ -606,7 +620,7 @@ test('Карточки категорий помещаются на ширина
 });
 
 for (const id of [264, 268]) {
-    test('Вопрос ' + id + ': формат, пояснения и ширина 320 px', { retry: 1 }, async (t) => {
+    test('Вопрос ' + id + ': формат, пояснения и ширина 320 px', async (t) => {
         const { page } = await pageFor(t, 320);
         const q = await training(page, id);
         await choose(page, q.correct_answer);

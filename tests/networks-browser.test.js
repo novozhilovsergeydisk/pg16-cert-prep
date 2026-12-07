@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { chromium } = require('playwright');
 process.env.NODE_ENV='test';process.env.DOTENV_CONFIG_QUIET='true';
 const app=require('../server'),pool=require('../src/config/db');
-let server,browser,base,questions,category;
+let server,browser,base,questions,category,nextClientIp=0;
 async function query(sql,args){
     for(let attempt=0;attempt<3;attempt+=1){
         try{return await pool.query(sql,args)}
@@ -25,13 +25,13 @@ async function fixture(t,width){
     const user=(await query('INSERT INTO users(email,role) VALUES($1,$2) RETURNING id',['networks-browser-'+crypto.randomUUID()+'@example.test','user'])).rows[0].id;
     const sid=crypto.randomBytes(32).toString('base64url');
     await query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",[crypto.createHash('sha256').update(sid).digest(),user]);
-    const context=await browser.newContext({viewport:{width,height:900}}),errors=[];
+    const context=await browser.newContext({viewport:{width,height:900},extraHTTPHeaders:{'X-Forwarded-For':'198.51.100.'+(++nextClientIp)}}),errors=[];
     await context.addCookies([{name:'sid',value:sid,url:base,httpOnly:true,sameSite:'Lax'}]);
     const page=await context.newPage();page.setDefaultTimeout(7000);page.on('pageerror',()=>errors.push(true));
     t.after(async()=>{await context.close();await query('DELETE FROM users WHERE id=$1',[user]);assert.equal(errors.length,0)});
     await page.goto(base);await page.locator('#categories .card').first().waitFor();return page;
 }
-for(const width of [320,390,1280]) test('Тема, материал, порция 16 и запрет экзамена: '+width+'px',{retry:1},async t=>{
+for(const width of [320,390,1280]) test('Тема, материал, порция 16 и запрет экзамена: '+width+'px',async t=>{
     const p=await fixture(t,width);
     const card=p.locator('#categories li').filter({has:p.locator('button.card').filter({hasText:'21. Основы сетей'})});
     assert.match(await card.textContent(),/48/);

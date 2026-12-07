@@ -1,14 +1,14 @@
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');const crypto=require('node:crypto');const {chromium}=require('playwright');
 process.env.NODE_ENV='test';process.env.DOTENV_CONFIG_QUIET='true';
-const app=require('../server'),pool=require('../src/config/db');let server,browser,base;
+const app=require('../server'),pool=require('../src/config/db');let server,browser,base,nextClientIp=0;
 async function query(sql,args){try{return await pool.query(sql,args)}catch{throw new Error('Exam overview fixture query failed')}}
 before(async()=>{server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));base='http://127.0.0.1:'+server.address().port;browser=await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE_PATH||undefined})});
 after(async()=>{await browser?.close();if(server)await new Promise(r=>server.close(r));await pool.end()});
 async function fixture(t,width=390,setup=async()=>{}){
  const uid=(await query("INSERT INTO users(email,role,theme,accent) VALUES($1,'user','dark','graphite') RETURNING id",['exam-overview-'+crypto.randomUUID()+'@example.test'])).rows[0].id;
  const token=crypto.randomBytes(32).toString('base64url');await query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",[crypto.createHash('sha256').update(token).digest(),uid]);
- const context=await browser.newContext({viewport:{width,height:844}});await context.addCookies([{name:'sid',value:token,url:base,httpOnly:true,sameSite:'Lax'}]);const page=await context.newPage();page.setDefaultTimeout(7000);const errors=[];page.on('pageerror',()=>errors.push(true));t.after(async()=>{await context.close();await query('DELETE FROM users WHERE id=$1',[uid]);assert.equal(errors.length,0)});await page.route('**/js/offline.js',r=>r.abort());await setup(page);await page.goto(base);await page.locator('#categories .card').first().waitFor();await page.locator('#open-exam').click();await page.locator('#exam-setup-view').waitFor({state:'visible'});return page;
+ const context=await browser.newContext({viewport:{width,height:844},extraHTTPHeaders:{'X-Forwarded-For':'198.51.100.'+(++nextClientIp)}});await context.addCookies([{name:'sid',value:token,url:base,httpOnly:true,sameSite:'Lax'}]);const page=await context.newPage();page.setDefaultTimeout(7000);const errors=[];page.on('pageerror',()=>errors.push(true));t.after(async()=>{await context.close();await query('DELETE FROM users WHERE id=$1',[uid]);assert.equal(errors.length,0)});await page.route('**/js/offline.js',r=>r.abort());await setup(page);await page.goto(base);await page.locator('#categories .card').first().waitFor();await page.locator('#open-exam').click();await page.locator('#exam-setup-view').waitFor({state:'visible'});return page;
 }
 async function start(page){await page.locator('#exam-count .chip').filter({hasText:'20'}).click();await page.locator('#exam-start').click();await page.locator('#exam-view').waitFor({state:'visible'})}
 async function saved(page){return page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('pg16-exam:')))))}

@@ -16,6 +16,7 @@ router.use(['/sync','/offline'], requireAuth, (req,res,next)=>{res.set('Cache-Co
 
 async function catalog() {
     const c=await pool.connect();
+    let payload;
     try {
         await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
         const categories=(await c.query('SELECT id,name,in_exam,exam_allowed FROM categories ORDER BY name')).rows;
@@ -24,12 +25,16 @@ async function catalog() {
         const names={interview:'INTERVIEW',memory:'MEMORY',syscalls:'SYSCALLS',planner:'PLANNER',networks:'NETWORKS',xact:'XACT',acid:'ACID',changelog:'CHANGELOG'};
         for(const [name,file] of Object.entries(names)) documents['/api/materials/'+name]=await fs.readFile(path.join(__dirname,'../../docs',file+'.md'),'utf8');
         for(let i=1;i<=20;i++) {const n=String(i).padStart(2,'0');documents['/api/practice/'+n]=await fs.readFile(path.join(__dirname,'../../docs/practice',n+'.md'),'utf8');}
-        const payload={categories,questions,documents};
-        const version=digest(core.canonical(payload));
-        await c.query('INSERT INTO offline_catalogs(version,payload) VALUES($1,$2) ON CONFLICT DO NOTHING',[version,JSON.stringify(payload)]);
+        payload={categories,questions,documents};
         await c.query('COMMIT');
-        return {version,payload};
-    } catch(e) {await c.query('ROLLBACK').catch(x=>logError('catalog_rollback',x));throw e;} finally {c.release();}
+    } catch(e) {
+        await c.query('ROLLBACK').catch(x=>logError('catalog_rollback',x));
+        throw e;
+    } finally {c.release();}
+    const version=digest(core.canonical(payload));
+    // Persist after the snapshot transaction so concurrent first loads can safely deduplicate at READ COMMITTED.
+    await pool.query('INSERT INTO offline_catalogs(version,payload) VALUES($1,$2) ON CONFLICT DO NOTHING',[version,JSON.stringify(payload)]);
+    return {version,payload};
 }
 function parts(payload) {const text=core.canonical(payload),out=[];for(let i=0;i<text.length;i+=400000)out.push(text.slice(i,i+400000));return out;}
 router.get('/offline/catalog',async(req,res)=>{
