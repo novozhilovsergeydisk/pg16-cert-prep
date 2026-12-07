@@ -2,12 +2,15 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { chromium } = require('playwright');
 process.env.NODE_ENV = 'test';
 process.env.DOTENV_CONFIG_QUIET = 'true';
 const app = require('../server');
 const pool = require('../src/config/db');
 let server, base, browser;
+const screenshotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg16-exam-review-'));
 async function query(sql, args) {
     try { return await pool.query(sql, args); }
     catch { throw new Error('Exam review fixture query failed'); }
@@ -22,6 +25,7 @@ after(async () => {
     await browser?.close();
     if (server) await new Promise(r => server.close(r));
     await pool.end();
+    fs.rmSync(screenshotDir, { recursive: true, force: true });
 });
 async function user() {
     const id = (await query("INSERT INTO users(email,role) VALUES($1,'user') RETURNING id", ['review-' + crypto.randomUUID() + '@example.test'])).rows[0].id;
@@ -140,10 +144,9 @@ for (const width of [320, 390, 1280]) test('History opens an immutable review af
     await page.reload(); await page.locator('#open-history').click(); await page.locator('#history-list button').click();
     await page.locator('#exam-result-view').waitFor({ state: 'visible' });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-    const dir = 'docs/reviews/2026-11-06-ux-stage3b'; fs.mkdirSync(dir, { recursive: true });
-    await page.screenshot({ path: dir + '/review-' + width + '.png', fullPage: true });
+    await page.screenshot({ path: path.join(screenshotDir, 'review-' + width + '.png'), fullPage: true });
     await page.locator('#result-back').click(); await page.locator('#history-list button').waitFor();
-    await page.screenshot({ path: dir + '/history-' + width + '.png', fullPage: true });
+    await page.screenshot({ path: path.join(screenshotDir, 'history-' + width + '.png'), fullPage: true });
     assert.equal(errors.length, 0);
     assert.equal((await request('/api/exam/history/' + completed.body.history_id, f.other)).status, 404);
 });

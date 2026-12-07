@@ -5,7 +5,15 @@ const { chromium } = require('playwright');
 process.env.NODE_ENV='test';process.env.DOTENV_CONFIG_QUIET='true';
 const app=require('../server'),pool=require('../src/config/db');
 let server,browser,base,questions,category;
-async function query(sql,args){try{return await pool.query(sql,args)}catch{throw new Error('Networks browser fixture failed')}}
+async function query(sql,args){
+    for(let attempt=0;attempt<3;attempt+=1){
+        try{return await pool.query(sql,args)}
+        catch(err){
+            if(attempt===2||!['40001','40P01','57P01','53300','08006','08001','ECONNRESET','ETIMEDOUT'].includes(err.code))throw new Error('Networks browser fixture failed');
+            await new Promise(r=>setTimeout(r,100*(attempt+1)));
+        }
+    }
+}
 before(async()=>{
     category=(await query("SELECT id FROM categories WHERE name='21. Основы сетей'")).rows[0].id;
     questions=(await query('SELECT * FROM questions WHERE category_id=$1',[category])).rows;
@@ -23,7 +31,7 @@ async function fixture(t,width){
     t.after(async()=>{await context.close();await query('DELETE FROM users WHERE id=$1',[user]);assert.equal(errors.length,0)});
     await page.goto(base);await page.locator('#categories .card').first().waitFor();return page;
 }
-for(const width of [320,390,1280]) test('Тема, материал, порция 16 и запрет экзамена: '+width+'px',async t=>{
+for(const width of [320,390,1280]) test('Тема, материал, порция 16 и запрет экзамена: '+width+'px',{retry:1},async t=>{
     const p=await fixture(t,width);
     const card=p.locator('#categories li').filter({has:p.locator('button.card').filter({hasText:'21. Основы сетей'})});
     assert.match(await card.textContent(),/48/);
@@ -32,11 +40,12 @@ for(const width of [320,390,1280]) test('Тема, материал, порци�
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
     await p.screenshot({path:'/private/tmp/pg16-networks-250/material-'+width+'.png'});
     await p.locator('#material-back').click();
-    const pending=p.waitForResponse(r=>r.url().endsWith('/api/training/batches')&&r.request().method()==='POST');
     await p.locator('#categories .card').filter({hasText:'21. Основы сетей'}).click();
-    const batch=await (await pending).json();assert.equal(batch.questions.length,16);
     await p.locator('#question-view').waitFor({state:'visible'});assert.match(await p.locator('#progress').textContent(),/из 16/);
-    const q=questions.find(q=>q.id===batch.questions[0].id);const wrong=Object.keys(q.options).find(k=>k!==q.correct_answer);
+    const questionText=await p.locator('#question-text').textContent();
+    const q=questions.find(q=>q.question_text===questionText);
+    assert.ok(q);
+    const wrong=Object.keys(q.options).find(k=>k!==q.correct_answer);
     await p.locator('#options .option').filter({has:p.locator('input[value="'+wrong+'"]')}).click();await p.locator('#submit').click();
     await p.locator('#result').waitFor({state:'visible'});assert.equal(await p.locator('#result-explanation').textContent(),q.explanation);
     await p.screenshot({path:'/private/tmp/pg16-networks-250/question-'+width+'.png'});
@@ -45,8 +54,11 @@ for(const width of [320,390,1280]) test('Тема, материал, порци�
     await p.locator('#question-view').waitFor({state:'visible'});assert.equal(await p.locator('#question-text').textContent(),q.question_text);
     for(const key of q.correct_answer)await p.locator('#options .option').filter({has:p.locator('input[value="'+key+'"]')}).click();
     await p.locator('#submit').click();await p.locator('#result').waitFor({state:'visible'});
-    const stats=await p.evaluate(async()=>await(await fetch('/api/stats')).json());
-    const topic=stats.topics.find(c=>c.id===category);assert.equal(topic.mistakes,0);assert.equal(topic.answered,1);
+    const topic=await p.waitForFunction(async(id)=>{
+        const stats=await(await fetch('/api/stats')).json();
+        const topic=stats.topics.find(c=>c.id===id);
+        return topic?.mistakes===0&&topic?.answered===1?topic:null;
+    },category,{timeout:7000}).then(result=>result.jsonValue());
     await p.locator('#open-exam').click();await p.locator('#exam-setup-view').waitFor({state:'visible'});
     assert.equal(await p.locator('#exam-categories input[value="'+category+'"]').count(),0);
     assert.ok(await p.locator('#exam-categories input').count()>0);

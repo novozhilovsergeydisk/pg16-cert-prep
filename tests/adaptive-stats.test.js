@@ -2,12 +2,15 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { chromium } = require('playwright');
 process.env.NODE_ENV = 'test';
 process.env.DOTENV_CONFIG_QUIET = 'true';
 const app = require('../server');
 const pool = require('../src/config/db');
 let browser, server, base, nextIp = 40;
+const screenshotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg16-adaptive-stats-'));
 async function query(sql, values) {
     try { return await pool.query(sql, values); }
     catch { throw new Error('Adaptive stats fixture query failed'); }
@@ -18,7 +21,12 @@ before(async () => {
     base = 'http://127.0.0.1:' + server.address().port;
     browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE_PATH || undefined });
 });
-after(async () => { await browser?.close(); if (server) await new Promise(r => server.close(r)); await pool.end(); });
+after(async () => {
+    await browser?.close();
+    if (server) await new Promise(r => server.close(r));
+    await pool.end();
+    fs.rmSync(screenshotDir, { recursive: true, force: true });
+});
 async function newUser() {
     const id = (await query("INSERT INTO users(email,role,theme) VALUES($1,'user','light') RETURNING id", ['adaptive-' + crypto.randomUUID() + '@example.test'])).rows[0].id;
     const token = crypto.randomBytes(32).toString('base64url');
@@ -171,14 +179,12 @@ for (const width of [320, 390, 601, 768, 960, 1280]) for (const theme of ['light
     const panel = await p.locator('.profile-panel').boundingBox();
     assert.ok(panel.x >= 0 && panel.x + panel.width <= width);
     if (width === 390 || width === 1280) {
-        fs.mkdirSync('docs/reviews/2026-11-06-ux-stage3c', { recursive: true });
-        await p.screenshot({ path: 'docs/reviews/2026-11-06-ux-stage3c/profile-' + width + '-' + theme + '.png' });
+        await p.screenshot({ path: path.join(screenshotDir, 'profile-' + width + '-' + theme + '.png') });
     }
     await p.keyboard.press('Escape'); assert.equal(await p.locator('.profile-panel').isHidden(), true);
     if (width === 390 || width === 1280) {
-        fs.mkdirSync('docs/reviews/2026-11-06-ux-stage3c', { recursive: true });
         await p.locator('#categories-view .section-heading h2').click();
-        await p.screenshot({ path: 'docs/reviews/2026-11-06-ux-stage3c/home-' + width + '-' + theme + '.png' });
+        await p.screenshot({ path: path.join(screenshotDir, 'home-' + width + '-' + theme + '.png') });
     }
     await p.locator('#nav-results').click(); await p.locator('#open-stats').click();
     await p.locator('#stats-content').waitFor({ state: 'visible' });
@@ -197,22 +203,21 @@ for (const width of [320, 390, 601, 768, 960, 1280]) for (const theme of ['light
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
     assert.equal(await p.locator('.personal-stats').evaluate(n => n.scrollWidth <= n.clientWidth + 1), true);
     if ([320, 390, 1280].includes(width)) {
-        const dir = 'docs/reviews/2026-11-06-ux-stage3c'; fs.mkdirSync(dir, { recursive: true });
         await p.locator('#stats-view .section-heading h2').click();
-        await p.screenshot({ path: dir + '/stats-' + width + '-' + theme + '.png', fullPage: true });
+        await p.screenshot({ path: path.join(screenshotDir, 'stats-' + width + '-' + theme + '.png'), fullPage: true });
         if (width !== 320) {
             await p.locator('#nav-results').click();
-            await p.screenshot({ path: dir + '/results-' + width + '-' + theme + '.png' });
+            await p.screenshot({ path: path.join(screenshotDir, 'results-' + width + '-' + theme + '.png') });
             await p.locator('#open-exam').click();
             await p.locator('#exam-setup-view').waitFor({ state: 'visible' });
-            await p.screenshot({ path: dir + '/exam-' + width + '-' + theme + '.png' });
+            await p.screenshot({ path: path.join(screenshotDir, 'exam-' + width + '-' + theme + '.png') });
             await p.locator('#nav-ai').click();
             await p.locator('#ai-home textarea').waitFor({ state: 'visible' });
-            await p.screenshot({ path: dir + '/ai-' + width + '-' + theme + '.png' });
+            await p.screenshot({ path: path.join(screenshotDir, 'ai-' + width + '-' + theme + '.png') });
             await p.locator('#nav-training').click();
             await p.locator('#categories .card').filter({ hasText: 'Транзакции и изоляция' }).click();
             await p.locator('#question-view').waitFor({ state: 'visible' });
-            await p.screenshot({ path: dir + '/question-' + width + '-' + theme + '.png' });
+            await p.screenshot({ path: path.join(screenshotDir, 'question-' + width + '-' + theme + '.png') });
         }
     }
 });
