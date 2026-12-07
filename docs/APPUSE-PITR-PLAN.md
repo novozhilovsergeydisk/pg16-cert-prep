@@ -1,16 +1,17 @@
-# Сервер appuse: физическое резервирование 16/main с архивом WAL в Амстердаме
+# Сервер appuse: физическое резервирование 16/main с архивом WAL в США
 
 **Схема: ежедневная полная копия плюс непрерывный архив WAL.** Это не репликация: резервного сервера нет,
-в Амстердаме хранятся только базовые копии и архив WAL; кластер там поднимается лишь для проверки восстановления.
+в США хранятся только базовые копии и архив WAL; кластер там поднимается лишь для проверки восстановления.
 
-Дата плана: 05.11.2026. Статус: **не начато** — этапы A–G ниже ещё не выполнялись, на серверах ничего не менялось.
+Дата плана: 05.11.2026, обновлён 07.12.2026 (цель перенесена с недоступного `vpn-amsterdam` на сервер в США
+`foolish-magenta`). Статус: **не начато** — этапы A–G ниже ещё не выполнялись, на серверах ничего не менялось.
 
 Цель: непрерывное архивирование WAL и ежедневные базовые копии кластера PostgreSQL 16/main сервера `appuse`
-на сервер `vpn-amsterdam`, с возможностью восстановления на любой момент времени (PITR) и проверкой восстановления.
+на сервер `foolish-magenta`, с возможностью восстановления на любой момент времени (PITR) и проверкой восстановления.
 
 Порядок работы: команды выполняет пользователь в своём терминале на Mac, по одному шагу, и присылает вывод.
 Перед каждой правкой на `appuse` — резервная копия (на сервере девять чужих сайтов). Адреса серверов в документ
-не пишем — команды используют SSH-псевдонимы `appuse` и `vpn-amsterdam` из `~/.ssh/config` на Mac.
+не пишем — команды используют SSH-псевдонимы `appuse` и `foolish-magenta` из `~/.ssh/config` на Mac.
 Секреты (токен Telegram-бота, закрытые ключи) не выводить ни в каком виде.
 
 ## Исходное состояние (осмотр 04–05.11.2026)
@@ -24,45 +25,46 @@
 - Прочие кластеры — остатки упражнений, **не трогать без решения пользователя**: 17/main (порт 5433, пустой),
   16/training (выключен; порт 5433 занят 17/main), 16/trainrepl (порт 5434, в recovery без ведущего).
 
-**vpn-amsterdam** (Нидерланды, Debian 12):
-- 1 процессор, 890 МБ памяти, свободно 4,4 ГБ из 12 ГБ.
-- PostgreSQL 16.13 установлен (кластеры 15/main и 16/training выключены); мажорная версия совпадает с appuse.
-- `rsync` не установлен.
+**foolish-magenta** (США, Ubuntu 26.04 LTS; осмотр 07.12.2026, только чтение):
+- 1 процессор, 2 ГБ памяти (около 1 ГБ доступно), свободно 22 ГБ из 30 ГБ.
+- PostgreSQL 16.15 из PGDG; мажорная версия совпадает с appuse. После обновления appuse до 16.16
+  обновить и здесь — проверочное восстановление должно идти на версии не старее исходной.
+- `rsync` 3.5.2 и `/usr/bin/rrsync` уже установлены; `pg_archivecleanup` есть. Пользователя `walarchive` нет.
 
 ## Решения пользователя (05.11.2026)
 
 1. Резервируем только кластер **16/main**.
 2. Только штатные средства PostgreSQL: `archive_command` → `gzip` → `rsync` по SSH; `pg_basebackup`;
    `pg_archivecleanup`. pgBackRest не используем.
-3. `apt install rsync` на Амстердаме — да.
+3. rsync на сервере в США уже установлен (07.12.2026), установка не нужна.
 4. Базовая копия **раз в день** (решение 05.11.2026, вместо раза в неделю); хранить **14 последних ежедневных копий** и WAL, нужный для них — окно восстановления 14 дней.
 5. `archive_timeout = 300` — потеря не больше 5 минут работы.
 6. Контроль архива с уведомлением в **Telegram**.
 7. Перезапуск 16/main (нужен для `archive_mode = on`) — **ночью**.
 
-Ожидаемый объём в Амстердаме: WAL ~10–20 МБ в сутки после сжатия (закрытый по таймеру сегмент почти весь из
-нулей), ~300 МБ за 14 дней; 14 базовых копий по ~50 МБ — ~700 МБ. Итого около 1 ГБ из 4,4 ГБ свободных.
+Ожидаемый объём в США: WAL ~10–20 МБ в сутки после сжатия (закрытый по таймеру сегмент почти весь из
+нулей), ~300 МБ за 14 дней; 14 базовых копий по ~50 МБ — ~700 МБ. Итого около 1 ГБ из 22 ГБ свободных.
 
 ## Схема
 
-- На Амстердаме пользователь `walarchive`, хранилище `/srv/pgbackup/appuse/{wal,base}`.
-- У пользователя `postgres` на appuse отдельный ключ `id_walarchive`. В Амстердаме этот ключ ограничен:
+- На сервере в США пользователь `walarchive`, хранилище `/srv/pgbackup/appuse/{wal,base}`.
+- У пользователя `postgres` на appuse отдельный ключ `id_walarchive`. На сервере в США этот ключ ограничен:
   `restrict,command="/usr/bin/rrsync -wo -no-del /srv/pgbackup/appuse"` — только запись в папку архива,
   без чтения и удаления. Взлом appuse не даёт стереть архив через этот ключ.
-- Сроки хранения соблюдает cron на самом Амстердаме.
-- Восстановление (тест) — на Амстердаме, WAL читается из локальной папки.
+- Сроки хранения соблюдает cron на самом сервере в США.
+- Восстановление (тест) — на сервере в США, WAL читается из локальной папки.
 
-## A. Амстердам: хранилище
+## A. США: хранилище
 
-**A1. Установить rsync.**
+**A1. Проверить rsync и rrsync (уже установлены, только чтение).**
 ```bash
-ssh vpn-amsterdam 'apt-get update -qq && apt-get install -y rsync && rsync --version | head -1 && ls -l /usr/bin/rrsync'
+ssh foolish-magenta 'rsync --version | head -1 && ls -l /usr/bin/rrsync'
 ```
-Ожидается `rsync version 3.2.7` и файл `/usr/bin/rrsync`.
+Ожидается `rsync version 3.5.2` и файл `/usr/bin/rrsync`.
 
 **A2. Пользователь и папки** (права 700, владелец `walarchive`).
 ```bash
-ssh vpn-amsterdam 'useradd --system --create-home --home-dir /srv/pgbackup --shell /bin/sh walarchive && install -d -o walarchive -g walarchive -m 700 /srv/pgbackup/.ssh /srv/pgbackup/appuse /srv/pgbackup/appuse/wal /srv/pgbackup/appuse/base && ls -la /srv/pgbackup /srv/pgbackup/appuse'
+ssh foolish-magenta 'useradd --system --create-home --home-dir /srv/pgbackup --shell /bin/sh walarchive && install -d -o walarchive -g walarchive -m 700 /srv/pgbackup/.ssh /srv/pgbackup/appuse /srv/pgbackup/appuse/wal /srv/pgbackup/appuse/base && ls -la /srv/pgbackup /srv/pgbackup/appuse'
 ```
 
 ## B. Ключ между серверами
@@ -72,24 +74,24 @@ ssh vpn-amsterdam 'useradd --system --create-home --home-dir /srv/pgbackup --she
 ssh appuse 'sudo -u postgres install -d -m 700 /var/lib/postgresql/.ssh && sudo -u postgres ssh-keygen -q -t ed25519 -N "" -C "postgres@appuse wal-archive" -f /var/lib/postgresql/.ssh/id_walarchive && sudo -u postgres ssh-keygen -lf /var/lib/postgresql/.ssh/id_walarchive.pub'
 ```
 
-**B2. Разрешить ключ в Амстердаме с ограничением.** Публичная часть идёт по конвейеру через Mac, на экран
+**B2. Разрешить ключ в США с ограничением.** Публичная часть идёт по конвейеру через Mac, на экран
 не выводится; в конце — только отпечаток.
 ```bash
-ssh appuse 'cat /var/lib/postgresql/.ssh/id_walarchive.pub' | ssh vpn-amsterdam 'k=$(cat); printf "restrict,command=\"/usr/bin/rrsync -wo -no-del /srv/pgbackup/appuse\" %s\n" "$k" >> /srv/pgbackup/.ssh/authorized_keys && chown walarchive:walarchive /srv/pgbackup/.ssh/authorized_keys && chmod 600 /srv/pgbackup/.ssh/authorized_keys && ssh-keygen -lf /srv/pgbackup/.ssh/authorized_keys'
+ssh appuse 'cat /var/lib/postgresql/.ssh/id_walarchive.pub' | ssh foolish-magenta 'k=$(cat); printf "restrict,command=\"/usr/bin/rrsync -wo -no-del /srv/pgbackup/appuse\" %s\n" "$k" >> /srv/pgbackup/.ssh/authorized_keys && chown walarchive:walarchive /srv/pgbackup/.ssh/authorized_keys && chmod 600 /srv/pgbackup/.ssh/authorized_keys && ssh-keygen -lf /srv/pgbackup/.ssh/authorized_keys'
 ```
 Отпечаток должен совпасть с B1.
 
-**B3. Ключ хоста Амстердама — по отпечатку, не вслепую.** Сначала отпечаток с самого Амстердама:
+**B3. Ключ хоста сервера в США — по отпечатку, не вслепую.** Сначала отпечаток с самого сервера в США:
 ```bash
-ssh vpn-amsterdam 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
+ssh foolish-magenta 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
 ```
 Затем то, что видит appuse (адрес берётся из `~/.ssh/config` на Mac):
 ```bash
-AMS=$(ssh -G vpn-amsterdam | awk '/^hostname /{print $2}'); ssh appuse "ssh-keyscan -t ed25519 $AMS 2>/dev/null | tee /tmp/ams-hostkey | ssh-keygen -lf -"
+US=$(ssh -G foolish-magenta | awk '/^hostname /{print $2}'); ssh appuse "ssh-keyscan -t ed25519 $US 2>/dev/null | tee /tmp/us-hostkey | ssh-keygen -lf -"
 ```
 Если отпечатки совпали — записать ключ хоста и настройку SSH для postgres:
 ```bash
-AMS=$(ssh -G vpn-amsterdam | awk '/^hostname /{print $2}'); ssh appuse "sudo -u postgres sh -c 'cat /tmp/ams-hostkey >> /var/lib/postgresql/.ssh/known_hosts; printf \"Host pgarchive\n  HostName $AMS\n  User walarchive\n  IdentityFile ~/.ssh/id_walarchive\n  IdentitiesOnly yes\n  BatchMode yes\n  ConnectTimeout 10\n\" >> /var/lib/postgresql/.ssh/config; chmod 600 /var/lib/postgresql/.ssh/config' && rm /tmp/ams-hostkey && echo ok"
+US=$(ssh -G foolish-magenta | awk '/^hostname /{print $2}'); ssh appuse "sudo -u postgres sh -c 'cat /tmp/us-hostkey >> /var/lib/postgresql/.ssh/known_hosts; printf \"Host pgarchive\n  HostName $US\n  User walarchive\n  IdentityFile ~/.ssh/id_walarchive\n  IdentitiesOnly yes\n  BatchMode yes\n  ConnectTimeout 10\n\" >> /var/lib/postgresql/.ssh/config; chmod 600 /var/lib/postgresql/.ssh/config' && rm /tmp/us-hostkey && echo ok"
 ```
 
 **B4. Проверка: запись работает, чтение запрещено.**
@@ -97,7 +99,7 @@ AMS=$(ssh -G vpn-amsterdam | awk '/^hostname /{print $2}'); ssh appuse "sudo -u 
 ssh appuse 'echo test > /tmp/walarchive-test && sudo -u postgres rsync --fsync /tmp/walarchive-test pgarchive:wal/ && echo "запись: ok"; sudo -u postgres rsync pgarchive:wal/walarchive-test /tmp/walarchive-back 2>/dev/null && echo "чтение: РАЗРЕШЕНО — ошибка" || echo "чтение: запрещено, как надо"; rm -f /tmp/walarchive-test /tmp/walarchive-back'
 ```
 ```bash
-ssh vpn-amsterdam 'ls -l /srv/pgbackup/appuse/wal/ && rm /srv/pgbackup/appuse/wal/walarchive-test'
+ssh foolish-magenta 'ls -l /srv/pgbackup/appuse/wal/ && rm /srv/pgbackup/appuse/wal/walarchive-test'
 ```
 
 ## C. appuse: настройка архива (без перезапуска)
@@ -129,7 +131,7 @@ EOF
 ssh appuse 'head -c 65536 /dev/urandom > /tmp/TESTSEG && chmod 644 /tmp/TESTSEG && sudo -u postgres /usr/local/bin/pg-wal-archive /tmp/TESTSEG TESTSEG && echo "скрипт: ok"; rm -f /tmp/TESTSEG'
 ```
 ```bash
-ssh vpn-amsterdam 'ls -l /srv/pgbackup/appuse/wal/ && rm /srv/pgbackup/appuse/wal/TESTSEG.gz'
+ssh foolish-magenta 'ls -l /srv/pgbackup/appuse/wal/ && rm /srv/pgbackup/appuse/wal/TESTSEG.gz'
 ```
 
 **C4. Параметры.** `archive_command` и `archive_timeout` применятся сразу, `archive_mode` — после перезапуска
@@ -153,9 +155,9 @@ ssh appuse 'systemctl restart postgresql@16-main && pg_lsclusters'
 ssh appuse 'sudo -u postgres psql -Atc "select pg_switch_wal()" && sleep 10 && sudo -u postgres psql -Atc "select archived_count, last_archived_wal, last_archived_time, failed_count, last_failed_wal from pg_stat_archiver"'
 ```
 ```bash
-ssh vpn-amsterdam 'ls -lh /srv/pgbackup/appuse/wal | tail -5'
+ssh foolish-magenta 'ls -lh /srv/pgbackup/appuse/wal | tail -5'
 ```
-Ожидается: `failed_count = 0`, в Амстердаме появились файлы `*.gz`. Затем проверить, что сайты живы
+Ожидается: `failed_count = 0`, в США появились файлы `*.gz`. Затем проверить, что сайты живы
 (`systemctl --failed`, открыть сайты), и через 10–15 минут — что сегменты продолжают уходить.
 
 Откат: `ALTER SYSTEM RESET archive_mode; ALTER SYSTEM RESET archive_command; ALTER SYSTEM RESET archive_timeout;`
@@ -178,7 +180,7 @@ touch /var/lib/postgresql/.last-basebackup-ok
 ```
 Первую копию снять вручную сразу после этапа D.
 
-**E2. Срок хранения на Амстердаме** `/usr/local/bin/pg-archive-retention` (cron root ежедневно в 05:00, после прихода
+**E2. Срок хранения на сервере в США** `/usr/local/bin/pg-archive-retention` (cron root ежедневно в 05:00, после прихода
 копии): оставить 14 последних базовых копий, удалить WAL старше начала самой старой из них.
 ```sh
 #!/bin/sh
@@ -228,16 +230,16 @@ CFG
 так, чтобы токен не попал на экран: токен читать из этого файла, через `getUpdates` выводить только `chat.id` и
 `chat.title`/`chat.type`.
 
-## G. Проверка восстановления на Амстердаме
+## G. Проверка восстановления на сервере в США
 
 1. На appuse поставить метку и запомнить время T между двумя записями:
    ```bash
    ssh appuse 'sudo -u postgres psql -X -Atc "create table if not exists pitr_marker(t timestamptz default now(), note text)" -c "insert into pitr_marker(note) values (\$\$before\$\$)" -c "select now()" && sleep 5 && sudo -u postgres psql -X -Atc "insert into pitr_marker(note) values (\$\$after\$\$)" -c "select pg_switch_wal()"'
    ```
-2. На Амстердаме дать пользователю postgres чтение архива (группа `walarchive`, папки 750), развернуть последнюю
+2. На сервере в США дать пользователю postgres чтение архива (группа `walarchive`, папки 750), развернуть последнюю
    базовую копию во временный каталог (например `/srv/pgrestore/16`), создать `recovery.signal`, указать
    `restore_command = 'gunzip -c /srv/pgbackup/appuse/wal/%f.gz > %p'`, `recovery_target_time = 'T'`,
-   `recovery_target_action = 'pause'`, порт 5440, `shared_buffers = 64MB` (на сервере 890 МБ памяти).
+   `recovery_target_action = 'pause'`, порт 5440, `shared_buffers = 64MB` (на сервере 2 ГБ памяти).
 3. Запустить `pg_ctl -D /srv/pgrestore/16 start`, проверить: в `pitr_marker` есть `before` и нет `after`.
 4. Остановить и удалить тестовый кластер. Таблицу `pitr_marker` на appuse удалить.
 
@@ -247,3 +249,5 @@ CFG
 
 - 05.11.2026 — осмотр, решения, этот план. Этапы A–G не начаты.
 - 05.11.2026 — базовая копия раз в день вместо раза в неделю, хранить 14 копий; контроль — копии не старше 36 часов.
+- 07.12.2026 — сервер в Амстердаме недоступен; цель перенесена на `foolish-magenta` (США), осмотрен только на чтение.
+  Схема и решения 05.11.2026 сохранены; этап A1 стал проверкой вместо установки. Этапы A–G по-прежнему не начаты.
