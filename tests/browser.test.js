@@ -119,6 +119,7 @@ test('История порций: браузер показывает сохр�
     await page.locator('#nav-results').click();
     await page.locator('#open-training-history').click();
     await page.locator('.training-history-item').first().waitFor();
+    assert.match(await page.locator('.training-history-item').first().locator('span').textContent(), /Ответов 1 из 16 \(6 %\)/);
     await page.locator('.training-history-item').first().click();
     await page.locator('.training-question').first().waitFor();
     assert.equal(await page.locator('.training-question').count(), 16);
