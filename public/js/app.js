@@ -1035,6 +1035,7 @@
     async function refreshMistakes() {
         const request = ++mistakesRequest;
         const button = $('open-mistakes');
+        const historyButton = $('training-history-mistakes');
         try {
             const list = await api('/api/mistakes');
             if (request !== mistakesRequest) return;
@@ -1043,8 +1044,11 @@
             if (request !== mistakesRequest) return;
             mistakeCount = null;
         }
-        button.textContent = mistakeCount === null ? 'Работа над ошибками' : 'Работа над ошибками (' + mistakeCount + ')';
+        const label = mistakeCount === null ? 'Работа над ошибками' : 'Работа над ошибками (' + mistakeCount + ')';
+        button.textContent = label;
         button.disabled = mistakeCount === 0;
+        historyButton.textContent = label;
+        historyButton.disabled = mistakeCount === 0;
         updatePracticeOffer();
     }
 
@@ -1762,6 +1766,7 @@
         $('training-history-empty').hidden = true;
         $('training-history-more').hidden = true;
         $('training-history-more').disabled = false;
+        refreshMistakes();
         loadTrainingHistoryPage();
     }
 
@@ -2430,6 +2435,7 @@
         });
     });
     $('open-mistakes').addEventListener('click', startMistakes);
+    $('training-history-mistakes').addEventListener('click', startMistakes);
     $('open-history').addEventListener('click', openHistory);
     $('open-training-history').addEventListener('click', openTrainingHistory);
     $('training-history-back').addEventListener('click', () => show('results'));

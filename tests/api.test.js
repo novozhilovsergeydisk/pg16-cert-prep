@@ -146,7 +146,7 @@ test('История тренировок: снимок и проверка от
     }
 });
 
-test('История тренировок: работа над ошибками сохраняется отдельно от порций раздела', async () => {
+test('История тренировок: работа над ошибками не попадает в общую историю', async () => {
     const user = await createUser();
     const empty = await post('/api/training/batches', { mode: 'mistakes' }, user.cookie);
     assert.equal(empty.body.id, null);
@@ -154,15 +154,13 @@ test('История тренировок: работа над ошибками 
     const batch = (await post('/api/training/batches', { mode: 'mistakes' }, user.cookie)).body;
     assert.deepEqual(batch.questions.map((q) => q.id), [1]);
     const list = (await get('/api/training/batches', user.cookie)).body;
-    assert.equal(list.batches.length, 1);
-    assert.equal(list.batches[0].mode, 'mistakes');
-    assert.equal(list.batches[0].category_id, null);
+    assert.equal(list.batches.length, 0);
 });
 
 test('История тренировок: страницы истории не теряют и не повторяют порции', async () => {
     const user = await createUser();
-    await pool.query(`INSERT INTO training_batches(user_id, category_name, mode, questions)
-        SELECT $1, 'Тест', 'mistakes', '[{"id":1}]'::jsonb FROM generate_series(1, 51)`, [user.id]);
+    await pool.query(`INSERT INTO training_batches(user_id, category_id, category_name, mode, questions)
+        SELECT $1, 1, 'Тест', 'category', '[{"id":1}]'::jsonb FROM generate_series(1, 51)`, [user.id]);
     const first = (await get('/api/training/batches', user.cookie)).body;
     assert.equal(first.batches.length, 50);
     const second = (await get('/api/training/batches?before=' + first.next_before, user.cookie)).body;
