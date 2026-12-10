@@ -482,9 +482,13 @@
         const batch=/^\/api\/(training|option-checks)\/batches\/([^/]+)(?:\/resume)?$/.exec(p);
         if(batch){const s=find(batch[2]);if(!s)throw new Error('Занятие не загружено на устройство');return done(s.kind==='check'?checkView(s):trainingView(s));}
         if(p==='/api/training/batches'&&method==='GET'){
-            const all=attempts().filter(s=>s.kind==='training').sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id.localeCompare(a.id));
+            const all=attempts().filter(s=>s.kind==='training'&&s.mode==='category'&&s.questions.length
+                &&s.questions.every(q=>Object.hasOwn(s.answers,q.id)&&s.answers[q.id]))
+                .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id.localeCompare(a.id));
             const before=u.searchParams.get('before'),offset=before?Math.max(0,all.findIndex(x=>x.id===before)+1):0;
-            const rows=all.slice(offset,offset+50).map(s=>({id:s.id,category_name:s.category_name,created_at:s.created_at,mode:s.mode,question_count:s.questions.length,answered:Object.keys(s.answers).length}));
+            const rows=all.slice(offset,offset+50).map(s=>({id:s.id,category_name:s.category_name,created_at:s.created_at,mode:s.mode,
+                question_count:s.questions.length,answered:s.questions.length,
+                correct:s.questions.filter(q=>s.answers[q.id].value===q.correct_answer).length}));
             return done({batches:rows,next_before:offset+50<all.length?rows.at(-1).id:null});
         }
         if(p==='/api/exam'){

@@ -140,6 +140,45 @@ test('Offline statistics average only completed training passes', async t => {
     const after = await page.evaluate(async () => (await PGOffline.request('/api/stats')).value.pass_summary);
     assert.deepEqual([after.passes, after.sections, after.percent], [1, 1, pass.summary.percent]);
 });
+test('Offline training history includes only completed category batches and shows real scores', async t => {
+    const f = await fixture(t), { context, page } = await f.device();
+    await context.setOffline(true);
+    const batch = await create(page, 'training');
+    let correct = 0;
+    for (const [index, question] of batch.questions.entries()) {
+        const answerRow = (await query('SELECT correct_answer FROM questions WHERE id=$1', [question.id])).rows[0];
+        const value = index === 0
+            ? answerRow.correct_answer
+            : Object.keys(question.options).find(key => key !== answerRow.correct_answer);
+        const result = await page.evaluate(async payload => (await PGOffline.request('/api/answers', {
+            method: 'POST', body: JSON.stringify(payload)
+        })).value, { training_batch_id: batch.id, question_id: question.id, answer: value });
+        if (result.correct) correct += 1;
+    }
+    const mistakes = await page.evaluate(async () => (await PGOffline.request('/api/training/batches', {
+        method: 'POST', body: JSON.stringify({ mode: 'mistakes' })
+    })).value);
+    assert.ok(mistakes.questions.length > 0);
+    for (const question of mistakes.questions) {
+        const value = (await query('SELECT correct_answer FROM questions WHERE id=$1', [question.id])).rows[0].correct_answer;
+        await page.evaluate(async payload => PGOffline.request('/api/answers', {
+            method: 'POST', body: JSON.stringify(payload)
+        }), { training_batch_id: mistakes.id, question_id: question.id, answer: value });
+    }
+    const partial = await create(page, 'training');
+    await answer(page, partial);
+    const history = await page.evaluate(async () => (await PGOffline.request('/api/training/batches')).value);
+    assert.equal(history.batches.length, 1);
+    assert.equal(history.batches[0].id, batch.id);
+    assert.deepEqual([history.batches[0].correct, history.batches[0].answered, history.batches[0].question_count],
+        [correct, batch.questions.length, batch.questions.length]);
+    await page.locator('#nav-results').click();
+    await page.locator('#open-training-history').click();
+    await page.locator('.training-history-item').first().waitFor();
+    assert.equal(await page.locator('.training-history-item').count(), 1);
+    assert.match(await page.locator('.training-history-item').first().locator('span').textContent(),
+        new RegExp(`Верно ${correct} из ${batch.questions.length} \\(${Math.round(correct * 100 / batch.questions.length)} %\\)`));
+});
 test('Only new questions works offline and the profile preference synchronizes', async t => {
     const f = await fixture(t);
     const { context, page } = await f.device();
@@ -376,12 +415,18 @@ test('Two devices exchange independent exercises, profile and results in both di
     const f=await fixture(t),a=await f.device(),b=await f.device();
     await a.context.setOffline(true);await b.context.setOffline(true);
     const x=await create(a.page,'training'),y=await create(b.page,'training');
-    await answer(a.page,x);await answer(b.page,y);
+    for(const [page,batch] of [[a.page,x],[b.page,y]])for(const question of batch.questions){
+        const key=(await query('SELECT correct_answer FROM questions WHERE id=$1',[question.id])).rows[0].correct_answer;
+        await page.evaluate(async payload=>PGOffline.request('/api/answers',{method:'POST',body:JSON.stringify(payload)}),
+            {training_batch_id:batch.id,question_id:question.id,answer:key});
+    }
     await a.page.evaluate(()=>PGOffline.request('/api/me/theme',{method:'POST',body:JSON.stringify({theme:'dark'})}));
     await a.context.setOffline(false);await synced(a.page);await b.context.setOffline(false);await synced(b.page);await synced(a.page);
     for(const page of [a.page,b.page]){
         const history=await page.evaluate(async()=>(await PGOffline.request('/api/training/batches')).value.batches);
-        assert.equal(history.length,2);assert.equal(history.reduce((n,r)=>n+r.answered,0),2);
+        assert.equal(history.length,2);
+        assert.equal(history.every(row=>row.answered===row.question_count),true);
+        assert.equal(history.reduce((n,row)=>n+row.answered,0),x.questions.length+y.questions.length);
     }
     assert.equal(await b.page.evaluate(()=>PGOffline.profile().theme),'dark');
 });

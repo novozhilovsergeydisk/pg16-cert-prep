@@ -1779,6 +1779,14 @@
         try {
             const data = await api('/api/training/batches' + (trainingHistoryBefore ? '?before=' + trainingHistoryBefore : ''));
             if (revision !== viewRevision) return;
+            if (!Array.isArray(data.batches) || data.batches.some((batch) =>
+                batch.mode !== 'category'
+                || !Number.isInteger(batch.correct) || batch.correct < 0
+                || !Number.isInteger(batch.answered) || !Number.isInteger(batch.question_count)
+                || batch.question_count < 1 || batch.answered !== batch.question_count
+                || batch.correct > batch.question_count)) {
+                throw new Error('Не удалось загрузить результаты тренировок. Обновите страницу и повторите попытку.');
+            }
             data.batches.forEach((batch) => {
                 const item = document.createElement('li');
                 const button = document.createElement('button');
@@ -1787,14 +1795,9 @@
                 const title = document.createElement('strong');
                 title.textContent = batch.category_name;
                 const meta = document.createElement('span');
-                const correct = Number.isFinite(Number(batch.correct)) ? Number(batch.correct) : null;
-                const total = Number.isFinite(Number(batch.question_count)) ? Number(batch.question_count) : 0;
-                const percent = correct !== null && total > 0
-                    ? Math.round(correct * 100 / total)
-                    : null;
-                meta.textContent = correct !== null && total > 0
-                    ? formatDate(batch.created_at) + ' · Верно ' + correct + ' из ' + total + ' (' + percent + ' %)'
-                    : formatDate(batch.created_at) + ' · Результат недоступен';
+                const percent = Math.round(batch.correct * 100 / batch.question_count);
+                meta.textContent = formatDate(batch.created_at) + ' · Верно ' + batch.correct + ' из '
+                    + batch.question_count + ' (' + percent + ' %)';
                 button.appendChild(title);
                 button.appendChild(meta);
                 button.addEventListener('click', () => openTrainingBatch(batch.id));
