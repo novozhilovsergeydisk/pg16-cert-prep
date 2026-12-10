@@ -124,7 +124,12 @@ test('История порций: браузер показывает сохр�
     }
     await back(page);
     await page.locator('#nav-results').click();
+    const historyResponsePromise = page.waitForResponse((r) => r.url().includes('/api/training/batches') && r.request().method() === 'GET');
     await page.locator('#open-training-history').click();
+    const historyBody = await (await historyResponsePromise).json();
+    assert.equal(historyBody.batches.every((batch) => Number.isInteger(batch.correct) && batch.correct >= 0
+        && Number.isInteger(batch.question_count) && batch.question_count > 0), true);
+    assert.equal(historyBody.batches.some((batch) => batch.mode === 'mistakes'), false);
     await page.locator('#training-history-mistakes').waitFor();
     assert.equal(await page.locator('#training-history-mistakes').isDisabled(), true);
     await page.locator('.training-history-item').first().waitFor();
