@@ -102,6 +102,19 @@ test('История тренировок: повтор одного ответ�
     assert.equal(history.questions[0].answer.selected_answer, correct);
     assert.equal(history.questions[0].position, 1);
     assert.equal(history.questions[1].answer, null);
+    const incomplete = (await get('/api/training/batches', user.cookie)).body;
+    assert.equal(incomplete.batches.some((b) => b.id === batch.id), false);
+    for (const item of batch.questions.slice(1)) {
+        const answer = (await pool.query('SELECT correct_answer FROM questions WHERE id=$1', [item.id])).rows[0].correct_answer;
+        await pool.query(
+            `INSERT INTO answer_log(user_id, question_id, correct, training_batch_id, selected_answer)
+             VALUES($1,$2,true,$3,$4)`,
+            [user.id, item.id, batch.id, answer]
+        );
+    }
+    const completed = (await get('/api/training/batches', user.cookie)).body;
+    const listed = completed.batches.find((b) => b.id === batch.id);
+    assert.deepEqual([listed.answered, listed.correct, listed.question_count], [16, 16, 16]);
 });
 
 test('История тренировок: чужая порция недоступна для чтения и записи', async () => {
@@ -161,6 +174,10 @@ test('История тренировок: страницы истории не 
     const user = await createUser();
     await pool.query(`INSERT INTO training_batches(user_id, category_id, category_name, mode, questions)
         SELECT $1, 1, 'Тест', 'category', '[{"id":1}]'::jsonb FROM generate_series(1, 51)`, [user.id]);
+    await pool.query(`INSERT INTO answer_log(user_id, question_id, correct, training_batch_id, selected_answer)
+        SELECT $1, 1, true, b.id, 'A'
+        FROM training_batches b
+        WHERE b.user_id=$1 AND b.category_name='Тест'`, [user.id]);
     const first = (await get('/api/training/batches', user.cookie)).body;
     assert.equal(first.batches.length, 50);
     const second = (await get('/api/training/batches?before=' + first.next_before, user.cookie)).body;

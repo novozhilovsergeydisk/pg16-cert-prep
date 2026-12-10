@@ -94,12 +94,16 @@ test('Порции по 16, пояснения, история, статисти
     assert.equal(fixed.body.correct,true);
     assert.ok(!(await request('/api/mistakes')).body.some(q=>q.id===actual.id));
     assert.equal((await request('/api/stats')).body.topics.find(c=>c.id===category.id).mistakes,0);
-    assert.ok((await request('/api/training/batches')).body.batches.some(b=>b.id===batch.body.id));
     // Ответив на первый набор, получаем новую полную порцию из невиденных вопросов.
     for(const q of batch.body.questions.slice(1)) {
         const key=(await query('SELECT correct_answer FROM questions WHERE id=$1',[q.id])).rows[0].correct_answer;
         assert.equal((await request('/api/answers',{training_batch_id:batch.body.id,question_id:q.id,answer:key})).status,200);
     }
+    const listed=(await request('/api/training/batches')).body.batches.find(b=>b.id===batch.body.id);
+    assert.ok(listed);
+    assert.equal(listed.answered,16);
+    assert.equal(listed.correct,15);
+    assert.equal(listed.question_count,16);
     const next=(await request('/api/training/batches',{category_id:category.id})).body;
     assert.equal(next.questions.length,16);
     assert.ok(next.questions.every(q=>!batch.body.questions.some(old=>old.id===q.id)));

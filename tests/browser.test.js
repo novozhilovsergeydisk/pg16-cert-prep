@@ -115,19 +115,26 @@ test('История порций: браузер показывает сохр�
     assert.deepEqual(answer, [{ question_id: first.id, selected_answer: first.correct_answer }]);
     await page.locator('#next').click();
     assert.equal(await page.locator('#question-text').textContent(), stored[1].question_text.replace(/```\n?|`/g, '').trim());
+    for (const question of stored.slice(1)) {
+        await query(
+            `INSERT INTO answer_log(user_id, question_id, correct, training_batch_id, selected_answer)
+             VALUES($1,$2,true,$3,$4)`,
+            [userId, question.id, batch.id, question.correct_answer]
+        );
+    }
     await back(page);
     await page.locator('#nav-results').click();
     await page.locator('#open-training-history').click();
     await page.locator('#training-history-mistakes').waitFor();
     assert.equal(await page.locator('#training-history-mistakes').isDisabled(), true);
     await page.locator('.training-history-item').first().waitFor();
-    assert.match(await page.locator('.training-history-item').first().locator('span').textContent(), /Ответов 1 из 16 \(6 %\)/);
+    assert.match(await page.locator('.training-history-item').first().locator('span').textContent(), /Верно 16 из 16 \(100 %\)/);
     await page.locator('.training-history-item').first().click();
     await page.locator('.training-question').first().waitFor();
     assert.equal(await page.locator('.training-question').count(), 16);
     assert.equal(await page.locator('.training-question').first().locator('input:checked').count(), first.correct_answer.length);
     assert.match(await page.locator('.training-question').first().locator('.status').textContent(), /Верно/);
-    assert.equal(await page.locator('.training-question').nth(1).locator('.progress').textContent(), 'Без ответа');
+    assert.match(await page.locator('.training-question').nth(1).locator('.status').textContent(), /Верно/);
     for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 844 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);

@@ -1787,11 +1787,12 @@
                 const title = document.createElement('strong');
                 title.textContent = batch.category_name;
                 const meta = document.createElement('span');
-                meta.textContent = formatDate(batch.created_at) + ' · Порция №' + batch.id
-                    + ' · Ответов ' + batch.answered + ' из ' + batch.question_count
-                    + ' (' + (batch.question_count
-                        ? Math.round(batch.answered * 100 / batch.question_count)
-                        : 0) + ' %)';
+                const percent = batch.question_count
+                    ? Math.round(batch.correct * 100 / batch.question_count)
+                    : 0;
+                meta.textContent = formatDate(batch.created_at)
+                    + ' · Верно ' + batch.correct + ' из ' + batch.question_count
+                    + ' (' + percent + ' %)';
                 button.appendChild(title);
                 button.appendChild(meta);
                 button.addEventListener('click', () => openTrainingBatch(batch.id));

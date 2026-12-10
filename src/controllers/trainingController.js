@@ -116,9 +116,18 @@ async function getTrainingBatches(req, res) {
         const result = await pool.query(
             `SELECT b.id, b.category_id, b.category_name, b.mode, b.created_at,
                     jsonb_array_length(b.questions) AS question_count,
-                    (SELECT count(*)::int FROM answer_log l WHERE l.training_batch_id=b.id AND l.user_id=b.user_id) AS answered
-             FROM training_batches b WHERE b.user_id=$1 AND b.mode='category'
+                    stats.answered,
+                    stats.correct
+             FROM training_batches b
+             CROSS JOIN LATERAL (
+                 SELECT count(*)::int AS answered,
+                        count(*) FILTER (WHERE l.correct)::int AS correct
+                 FROM answer_log l
+                 WHERE l.training_batch_id=b.id AND l.user_id=b.user_id
+             ) stats
+             WHERE b.user_id=$1 AND b.mode='category'
                AND ($2::int IS NULL OR b.id<$2)
+               AND stats.answered=jsonb_array_length(b.questions)
              ORDER BY b.id DESC LIMIT 51`, [req.user.id, before]
         );
         const batches = result.rows.slice(0, 50);
