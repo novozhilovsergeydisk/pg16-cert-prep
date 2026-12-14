@@ -970,9 +970,13 @@
             return;
         }
         $('practice-resume').hidden = !pointer;
-        if (pointer) $('practice-resume-text').textContent = pointer.name + ' · '
-            + (checkMode ? 'Подходит или нет · карточка ' : 'Тренировка · вопрос ')
-            + (pointer.index + 1) + ' из ' + pointer.total;
+        if (pointer) {
+            $('practice-resume-text').textContent = pointer.name + ' · '
+                + (checkMode ? 'Подходит или нет' : 'Тренировка')
+                + ' · ' + (checkMode ? 'карточка ' : 'вопрос ')
+                + (pointer.index + 1) + ' из ' + pointer.total;
+            $('practice-resume-button').textContent = 'Продолжить';
+        }
     }
     function focusQuestion(id) {
         const node = $(id); node.tabIndex = -1;
