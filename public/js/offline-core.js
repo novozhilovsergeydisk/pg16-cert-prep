@@ -119,5 +119,29 @@
         for(const a of answers) s.answers[a.question_id]={value:kind==='training'?a.selected_answer:a.fits,occurred_at:a.answered_at};
         return s;
     }
-    return {clone,canonical,uuid,answer,result,create,apply,examResult,publicQuestion,legacy};
+    function latestDrafts(attempts) {
+        const latest = Object.create(null);
+        const timestamp = value => {
+            const parsed = Date.parse(value || '');
+            return Number.isFinite(parsed) ? parsed : 0;
+        };
+        const newer = (candidate, current) => {
+            const updated = timestamp(candidate.updated_at || candidate.created_at)
+                - timestamp(current.updated_at || current.created_at);
+            if (updated) return updated > 0;
+            const created = timestamp(candidate.created_at) - timestamp(current.created_at);
+            if (created) return created > 0;
+            return String(candidate.id) > String(current.id);
+        };
+        for (const attempt of attempts) {
+            if (!attempt || attempt.finished || !attempt.draft
+                || !['training', 'check', 'exam'].includes(attempt.kind)) continue;
+            if (attempt.kind !== 'exam'
+                && (!Array.isArray(attempt.questions) || !attempt.answers
+                    || Object.keys(attempt.answers).length >= attempt.questions.length)) continue;
+            if (!latest[attempt.kind] || newer(attempt, latest[attempt.kind])) latest[attempt.kind] = attempt;
+        }
+        return latest;
+    }
+    return {clone,canonical,uuid,answer,result,create,apply,examResult,publicQuestion,legacy,latestDrafts};
 });

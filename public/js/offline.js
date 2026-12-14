@@ -528,15 +528,15 @@
     }
     async function restorePointers(){
         if(!hasDOM||!account)return;
-        const all=attempts().filter(s=>!s.finished&&s.draft).sort((a,b)=>Date.parse(a.updated_at || a.created_at)-Date.parse(b.updated_at || b.created_at));
-        for(const s of all){const d=s.draft;
-            if(s.kind==='exam'){
-                const key='pg16-exam:'+account.me.email;
-                if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({...d,submissionId:s.id,questions:s.questions.map(C.publicQuestion)}));
-            }else{
-                const kind=s.kind==='check'?'check':'training',key='pg16-practice:'+account.me.email+':'+kind;
-                if(Object.keys(s.answers).length<s.questions.length&&!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({...d,id:s.id,total:s.questions.length,name:s.category_name,updatedAt:Date.parse(s.created_at)}));
-            }
+        const latest=C.latestDrafts(attempts());
+        const exam=latest.exam;
+        const examKey='pg16-exam:'+account.me.email;
+        if(exam&&!localStorage.getItem(examKey))localStorage.setItem(examKey,JSON.stringify({...exam.draft,submissionId:exam.id,questions:exam.questions.map(C.publicQuestion)}));
+        for(const kind of ['training','check']){
+            const s=latest[kind];if(!s)continue;
+            const key='pg16-practice:'+account.me.email+':'+kind;
+            const updatedAt=Date.parse(s.updated_at||s.created_at)||0;
+            localStorage.setItem(key,JSON.stringify({...s.draft,id:s.id,total:s.questions.length,name:s.category_name,updatedAt}));
         }
     }
     async function logout(){

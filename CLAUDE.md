@@ -14,6 +14,18 @@
 - `.env` и `node_modules` должны быть в `.gitignore`.
 - Если секрет всё же попал в вывод: сразу сказать пользователю, предложить перевыпуск и не повторять значение.
 
+## Общий локальный PostgreSQL и начало сессии
+
+- В начале каждой сессии **сначала** проверить, что доступна локальная БД `pg16_cert_db`:
+  `pg_isready -h "$HOME/Library/Caches/PostgreSQL/socket" -p 5432 -d pg16_cert_db`.
+- Если БД недоступна, проверить и запустить пользовательский LaunchAgent `com.novozhilovsergey.pg-project-cluster`:
+  `launchctl kickstart -k gui/$(id -u)/com.novozhilovsergey.pg-project-cluster`.
+  Если LaunchAgent ещё не загружен, сначала выполнить `launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/com.novozhilovsergey.pg-project-cluster.plist"`, затем повторить проверку. Не начинать задачу, пока подключение к `pg16_cert_db` и таблице `tasks` не подтверждено.
+- Общий кластер PostgreSQL **17.11** (несмотря на имя этого проекта) хранится в `~/Library/Application Support/PostgreSQL/17/data`, слушает только localhost на порту `5432`, Unix-сокет — `~/Library/Caches/PostgreSQL/socket`. LaunchAgent запускается при входе пользователя и перезапускает сервер после сбоя. В кластере находятся базы `pg16_cert_db` и `youdo_cabinet`.
+- Отдельный Homebrew-кластер PostgreSQL 17 работает на порту `5433`; он не содержит `pg16_cert_db` и для задач этого проекта не подходит.
+- Каталог кластера перенесён из `Projects/youdo.ru/.local/postgres`; старую копию держать только в `~/Library/Application Support/PostgreSQL/backups/`, не запускать её.
+- Для записи задач использовать локальное подключение `psql` через Unix-сокет и peer-аутентификацию, например `psql -X -h "$HOME/Library/Caches/PostgreSQL/socket" -p 5432 -d pg16_cert_db`. Не читать `.env` ради учёта задач. TCP-аутентификация приложения ранее не проходила проверку пароля; если задача требует подключения приложения, сообщить об этом блокере и не менять пароль или правила `pg_hba.conf` самостоятельно.
+
 ## Надёжность и наблюдаемость: обязательно для кода сервера и страницы
 
 - **Ограничения по времени на каждом уровне**, каждый следующий дольше предыдущего: соединение из пула — 3 с, запрос к БД — 5 с (`statement_timeout`, дублирует `query_timeout` 6 с), запрос со страницы — 15 с, nginx — 60 с. Новые обращения к сети и БД без ограничения времени не добавлять.
