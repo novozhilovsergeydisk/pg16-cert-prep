@@ -971,11 +971,11 @@
         }
         $('practice-resume').hidden = !pointer;
         if (pointer) {
-            $('practice-resume-text').textContent = pointer.name + ' · '
-                + (checkMode ? 'Подходит или нет' : 'Тренировка')
-                + ' · ' + (checkMode ? 'карточка ' : 'вопрос ')
-                + (pointer.index + 1) + ' из ' + pointer.total;
-            $('practice-resume-button').textContent = 'Продолжить';
+            $('practice-resume-text').textContent = pointer.name;
+            const modeText = checkMode ? 'Подходит или нет' : 'Тренировка';
+            const itemText = checkMode ? 'карточка' : 'вопрос';
+            $('practice-resume-button').textContent = 
+                `Продолжить ${modeText.toLowerCase()} · ${itemText} ${pointer.index + 1} из ${pointer.total}`;
         }
     }
     function focusQuestion(id) {
